@@ -319,17 +319,17 @@ static bool _file_equals(ObjFile *l, ObjFile *r)
 
 static bool _event_equals(PiEvent *l, PiEvent *r)
 {
-    return l == r                           OR
+    return l == r                            OR
            (_string_equals(l->type, r->type) AND
-            l->event_type == r->event_type  AND
-            l->x  == r->x                   AND
-            l->y  == r->y                   AND
-            l->dx == r->dx                  AND
-            l->dy == r->dy                  AND
+            l->event_type == r->event_type   AND
+            l->x  == r->x                    AND
+            l->y  == r->y                    AND
+            l->dx == r->dx                   AND
+            l->dy == r->dy                   AND
             _string_equals(l->key, r->key)   AND
-            l->button  == r->button         AND
-            l->pressed == r->pressed        AND
-            l->width   == r->width          AND
+            l->button  == r->button          AND
+            l->pressed == r->pressed         AND
+            l->width   == r->width           AND
             l->height  == r->height);
 }
 

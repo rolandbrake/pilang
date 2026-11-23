@@ -111,4 +111,9 @@ Value dw_fps(VM *vm, int argc, Value *argv);
 // Release native drawing resources owned by a canvas. Safe to call repeatedly.
 void dw_cleanupContext(PiContext *ctx);
 
+
+// Get/Set context properties (width, height, x, y, title, fullscreen)
+bool dw_contextGet(VM *vm, PiContext *ctx, const char *name, Value *result);
+bool dw_contextSet(VM *vm, PiContext *ctx, const char *name, Value value);
+
 #endif // PI_DRAW_H

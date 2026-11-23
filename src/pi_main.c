@@ -751,16 +751,16 @@ static int _run_executableFile(const char *filename)
     return status;
 }
 
-static void _show_launchScreen(const char *filename, uint64_t offset, uint64_t size,
-                               uint64_t font_offset, uint64_t font_size,
-                               int window_width, int window_height, const char *title)
+static SDL_Window *_show_launchScreen(const char *filename, uint64_t offset, uint64_t size,
+                                      uint64_t font_offset, uint64_t font_size,
+                                      int window_width, int window_height, const char *title)
 {
     FILE *file = fopen(filename, "rb");
     if (!file || !size || fseek(file, (long)offset, SEEK_SET) != 0)
     {
         if (file)
             fclose(file);
-        return;
+        return NULL;
     }
 
     void *data = malloc((size_t)size);
@@ -768,7 +768,7 @@ static void _show_launchScreen(const char *filename, uint64_t offset, uint64_t s
     {
         free(data);
         fclose(file);
-        return;
+        return NULL;
     }
     fclose(file);
 
@@ -777,7 +777,7 @@ static void _show_launchScreen(const char *filename, uint64_t offset, uint64_t s
     free(data);
 
     if (!surface)
-        return;
+        return NULL;
 
     SDL_Window *window = SDL_CreateWindow(
         title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
@@ -799,7 +799,7 @@ static void _show_launchScreen(const char *filename, uint64_t offset, uint64_t s
             SDL_DestroyRenderer(renderer);
         if (window)
             SDL_DestroyWindow(window);
-        return;
+        return NULL;
     }
 
     int w, h, iw, ih;
@@ -1114,21 +1114,22 @@ cleanup:
     free(font_data);
 
     SDL_DestroyRenderer(renderer);
-    SDL_DestroyWindow(window);
+    return window;
 }
 
-void package_showLaunchScreen(int width, int height, const char *title)
+void *package_showLaunchScreen(int width, int height, const char *title)
 {
 #ifdef _WIN32
     if (!package_launch_pending)
-        return;
+        return NULL;
     package_launch_pending = FALSE;
-    _show_launchScreen(package_executable, package_launch_offset, package_launch_size,
-                       package_font_offset, package_font_size, width, height, title);
+    return _show_launchScreen(package_executable, package_launch_offset, package_launch_size,
+                              package_font_offset, package_font_size, width, height, title);
 #else
     (void)width;
     (void)height;
     (void)title;
+    return NULL;
 #endif
 }
 

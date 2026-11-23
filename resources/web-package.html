@@ -290,6 +290,39 @@
         }
       }
 
+      async function preloadImages(app) {
+        const imageFiles = files.filter(path =>
+          /\.(png|jpe?g|gif|webp|bmp)$/i.test(path)
+        );
+        app.piImgs = {};
+
+        await Promise.all(imageFiles.map(async path => {
+          const image = new Image();
+          image.src = path;
+          await image.decode();
+          app.piImgs[path] = image;
+          app.piImgs[`./${path}`] = image;
+        }));
+      }
+
+      async function preloadFonts(app) {
+        const fontFiles = files.filter(path =>
+          /\.(ttf|otf|woff2?)$/i.test(path)
+        );
+        app.piFonts = {};
+
+        await Promise.all(fontFiles.map(async (path, index) => {
+          const family = `PilangAssetFont${index}`;
+          const font = await new FontFace(
+            family,
+            `url("${path}")`
+          ).load();
+          document.fonts.add(font);
+          app.piFonts[path] = family;
+          app.piFonts[`./${path}`] = family;
+        }));
+      }
+
       function hideLoadingScreen() {
         setProgress(100);
         loadingScreen.classList.add("is-hidden");
@@ -317,6 +350,8 @@
           setProgress(10);
 
           await loadFiles(app);
+          await preloadImages(app);
+          await preloadFonts(app);
 
           setProgress(95);
 

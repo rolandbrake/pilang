@@ -137,3 +137,18 @@ audio.stop_music()
 
 `audio.play_music(path, loops = 0)` accepts the same loop count as
 `audio.play`; `-1` loops indefinitely.
+
+### `audio.pause_music()`
+
+Pauses the current music stream without resetting its playback position.
+Returns `true` when music was playing.
+
+### `audio.resume_music()`
+
+Resumes a paused music stream from its current position. Returns `true` when
+music was paused.
+
+### `audio.music_volume(volume)`
+
+Sets the streaming music volume from `0` to `1` and returns the selected
+volume.

@@ -24,6 +24,7 @@
 #include "builtin/pi_builtin.h"
 #include "builtin/pi_col.h"
 #include "builtin/pi_methods.h"
+#include "builtin/pi_draw.h"
 
 volatile InterruptFlag interrupt_requested = 0;
 
@@ -3309,7 +3310,7 @@ OP_LOOP:
                 add_obj(vm, AS_OBJ(value));
             if (pair_loop)
             {
-                if (iterator->type == PI_ITER_LIST   || iterator->type == PI_ITER_TUPLE  ||
+                if (iterator->type == PI_ITER_LIST || iterator->type == PI_ITER_TUPLE ||
                     iterator->type == PI_ITER_STRING || iterator->type == PI_ITER_TENSOR ||
                     iterator->type == PI_ITER_SET)
                     index = iterator->state.index - 1;
@@ -3913,6 +3914,18 @@ OP_GET_MEMBER:
             VM_DISPATCH_SAFE();
         }
 
+        if (IS_CONTEXT(container) && IS_STRING(index))
+        {
+            Value result;
+
+            if (dw_contextGet(vm, AS_CONTEXT(container),
+                              AS_CSTRING(index), &result))
+            {
+                vm->stack[vm->sp - 1] = result;
+                VM_DISPATCH_SAFE();
+            }
+        }
+
         if (!bracket_access && IS_STRING(index) &&
             OBJ_TYPE(container) != OBJ_MAP &&
             OBJ_TYPE(container) != OBJ_MODULE)
@@ -4282,6 +4295,15 @@ OP_SET_MEMBER:
             map_set(map, index, value);
             break;
         }
+
+        case OBJ_CONTEXT:
+        {
+            if (!IS_STRING(index))
+                vm_error(vm, "Context keys must be strings.");
+            dw_contextSet(vm, AS_CONTEXT(container), AS_CSTRING(index), value);
+            break;
+        }
+
         case OBJ_MODULE:
             vm_error(vm, "Cannot modify module object directly.");
             break;

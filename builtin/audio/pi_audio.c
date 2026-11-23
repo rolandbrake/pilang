@@ -8,7 +8,7 @@
 #include "../../src/pi_object.h"
 
 EM_JS(int, _web_audio_load, (const char *path), {
-    Module.piAudio || = [];
+    Module.piAudio || (Module.piAudio = []);
 
     const a = new Audio(UTF8ToString(path));
     Module.piAudio.push(a);
@@ -48,7 +48,7 @@ EM_JS(int, _web_audio_tone, (double frequency, double duration), {
         view.setInt16(44 + i * 2, sample * 32767, true);
     }
 
-    Module.piAudio || = [];
+    Module.piAudio || (Module.piAudio = []);
     const url = URL.createObjectURL(new Blob([wav],
                                              {type: "audio/wav" }));
     const a = new Audio(url);
@@ -151,6 +151,28 @@ EM_JS(int, _web_music_playing, (), {
     const a = Module.piMusic;
 
     return !!(Module.piMusicRequested && a && !a.ended);
+});
+
+EM_JS(int, _web_music_pause, (), {
+    const a = Module.piMusic;
+    if (!a || a.paused || a.ended)
+        return 0;
+    a.pause();
+    return 1;
+});
+
+EM_JS(int, _web_music_resume, (), {
+    const a = Module.piMusic;
+    if (!Module.piMusicRequested || !a || a.ended || !a.paused)
+        return 0;
+    a.play().catch(function(){});
+    return 1;
+});
+
+EM_JS(void, _web_music_volume, (double volume), {
+    const a = Module.piMusic;
+    if (a)
+        a.volume = volume;
 });
 
 EM_JS(void, _web_music_stop, (), {
@@ -282,12 +304,23 @@ Value au_playMusic(VM *vm, int argc, Value *argv)
     return NEW_BOOL(TRUE);
 }
 Value au_musicIsPlaying(VM *vm, int argc, Value *argv) { return NEW_BOOL(_web_music_playing()); }
+Value au_pauseMusic(VM *vm, int argc, Value *argv) { return NEW_BOOL(_web_music_pause()); }
+Value au_resumeMusic(VM *vm, int argc, Value *argv) { return NEW_BOOL(_web_music_resume()); }
+Value au_musicVolume(VM *vm, int argc, Value *argv)
+{
+    if (argc < 1 || !IS_NUM(argv[0]) || !isfinite(AS_NUM(argv[0])) ||
+        AS_NUM(argv[0]) < 0 || AS_NUM(argv[0]) > 1)
+        vm_error(vm, "[audio.music_volume] expects a volume from 0 to 1.");
+    double volume = AS_NUM(argv[0]);
+    _web_music_volume(volume);
+    return NEW_NUM(volume);
+}
 Value au_stopMusic(VM *vm, int argc, Value *argv)
 {
     _web_music_stop();
     return NEW_BOOL(TRUE);
 }
-static BuiltinFunc audio_funcs[] = {{"load", au_load}, {"tone", au_tone}, {"sample_rate", au_sampleRate}, {"channels", au_channels}, {"frames", au_frames}, {"duration", au_duration}, {"format", au_format}, {"play", au_play}, {"volume", au_volume}, {"pause", au_pause}, {"resume", au_resume}, {"stop", au_stop}, {"is_playing", au_isPlaying}, {"play_music", au_playMusic}, {"music_isPlaying", au_musicIsPlaying}, {"stop_music", au_stopMusic}};
+static BuiltinFunc audio_funcs[] = {{"load", au_load}, {"tone", au_tone}, {"sample_rate", au_sampleRate}, {"channels", au_channels}, {"frames", au_frames}, {"duration", au_duration}, {"format", au_format}, {"play", au_play}, {"volume", au_volume}, {"pause", au_pause}, {"resume", au_resume}, {"stop", au_stop}, {"is_playing", au_isPlaying}, {"play_music", au_playMusic}, {"music_isPlaying", au_musicIsPlaying}, {"pause_music", au_pauseMusic}, {"resume_music", au_resumeMusic}, {"music_volume", au_musicVolume}, {"stop_music", au_stopMusic}};
 static BuiltinConst audio_consts[] = {};
 DEFINE_BUILTIN_MODULE(module_audio, "audio", audio_funcs, audio_consts);
 #else
@@ -669,6 +702,32 @@ Value au_musicIsPlaying(VM *vm, int argc, Value *argv)
     return NEW_BOOL(Mix_PlayingMusic() || Mix_PausedMusic());
 }
 
+Value au_pauseMusic(VM *vm, int argc, Value *argv)
+{
+    if (!current_music || !Mix_PlayingMusic())
+        return NEW_BOOL(FALSE);
+    Mix_PauseMusic();
+    return NEW_BOOL(TRUE);
+}
+
+Value au_resumeMusic(VM *vm, int argc, Value *argv)
+{
+    if (!current_music || !Mix_PausedMusic())
+        return NEW_BOOL(FALSE);
+    Mix_ResumeMusic();
+    return NEW_BOOL(TRUE);
+}
+
+Value au_musicVolume(VM *vm, int argc, Value *argv)
+{
+    if (argc < 1 || !IS_NUM(argv[0]) || !isfinite(AS_NUM(argv[0])) ||
+        AS_NUM(argv[0]) < 0 || AS_NUM(argv[0]) > 1)
+        vm_error(vm, "[audio.music_volume] expects a volume from 0 to 1.");
+    double volume = AS_NUM(argv[0]);
+    Mix_VolumeMusic((int)(volume * MIX_MAX_VOLUME));
+    return NEW_NUM(volume);
+}
+
 Value au_stopMusic(VM *vm, int argc, Value *argv)
 {
     Mix_HaltMusic();
@@ -691,6 +750,9 @@ static BuiltinFunc audio_funcs[] = {
     {"is_playing", au_isPlaying},
     {"play_music", au_playMusic},
     {"music_isPlaying", au_musicIsPlaying},
+    {"pause_music", au_pauseMusic},
+    {"resume_music", au_resumeMusic},
+    {"music_volume", au_musicVolume},
     {"stop_music", au_stopMusic},
 };
 

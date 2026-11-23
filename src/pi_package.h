@@ -38,6 +38,6 @@ bool package_web(const char *runtime_path, const PiPackage *package, char *error
 bool package_embeddedOffset(const char *path, uint64_t *offset, bool *console,
                             uint64_t *launch_offset, uint64_t *launch_size,
                             uint64_t *font_offset, uint64_t *font_size);
-void package_showLaunchScreen(int width, int height, const char *title);
+void *package_showLaunchScreen(int width, int height, const char *title);
 
 #endif

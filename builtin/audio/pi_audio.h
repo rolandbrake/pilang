@@ -19,6 +19,9 @@ Value au_stop(VM *vm, int argc, Value *argv);
 Value au_isPlaying(VM *vm, int argc, Value *argv);
 Value au_playMusic(VM *vm, int argc, Value *argv);
 Value au_musicIsPlaying(VM *vm, int argc, Value *argv);
+Value au_pauseMusic(VM *vm, int argc, Value *argv);
+Value au_resumeMusic(VM *vm, int argc, Value *argv);
+Value au_musicVolume(VM *vm, int argc, Value *argv);
 Value au_stopMusic(VM *vm, int argc, Value *argv);
 
 #endif // PI_AUDIO_H

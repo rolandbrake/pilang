@@ -1,0 +1,405 @@
+import draw,
+       random,
+       time.{clock},
+       math:m
+
+const WIDTH = 600,
+      HEIGHT = 600,
+      GRAVITY = 700.0,
+      WALL_BOUNCE = 0.86,
+      BALL_BOUNCE = 0.64,
+      FRICTION = 0.999,
+      MAX_BALLS = 220,
+      SHAKE_GAIN = 1.0,
+      MAX_SHAKE = 2500.0,
+      WINDOW_SMOOTH = 0.5
+
+COLORS = [
+    0xFF5555,
+    0x55AAFF,
+    0x55FF99,
+    0xFFCC44,
+    0xCC77FF,
+    0xFF77CC,
+    0x55EEEE,
+    0xFFFFFF
+]
+
+ctx = draw.canvas(WIDTH, HEIGHT, "Bouncing Balls Physics")
+
+frame_time = clock()
+
+fun random_color() {
+    return COLORS[random.randint(0, #COLORS - 1)]
+}
+
+fun clamp(v, lo, hi) {
+    if v < lo
+        return lo
+    if v > hi
+        return hi
+    return v
+}
+
+fun make_ball(x, y, vx, vy, radius, color) {
+    return {
+        x: x,
+        y: y,
+        vx: vx,
+        vy: vy,
+        radius: radius,
+        color: color,
+        mass: radius * radius
+    }
+}
+
+fun spawn_ball(x = nil, y = nil) {
+    if #balls >= MAX_BALLS
+        return
+
+    if x == nil
+        x = random.randint(80, ctx.width - 80)
+
+    if y == nil
+        y = random.randint(60, 180)
+
+    let radius = random.randint(10, 25),
+        vx = random.randint(-220, 220),
+        vy = random.randint(-100, 100)
+
+    balls.push(make_ball(
+        x, y, vx, vy, radius, random_color()
+    ))
+}
+
+fun reset_simulation() {
+    balls = []
+
+    for i in 0..20 {
+        spawn_ball(
+            random.randint(80, ctx.width - 80),
+            random.randint(60, 300)
+        )
+    }
+
+    paused = false
+}
+
+// Reads the OS window position and turns window movement into
+// an inertial push on every ball.
+fun window_updateMotion(dt) {
+    let wx = ctx.x,
+        wy = ctx.y
+
+    // First frame: just remember where the window is.
+    if win_x == nil {
+        win_x = wx
+        win_y = wy
+        return
+    }
+
+    if dt < 0.0001
+        return
+
+    let dx = wx - win_x,
+        dy = wy - win_y
+
+    win_x = wx
+    win_y = wy
+
+    // Smoothed window velocity (px/s).
+    let raw_vx = dx / dt,
+        raw_vy = dy / dt,
+        new_vx = win_vx * WINDOW_SMOOTH + raw_vx * (1.0 - WINDOW_SMOOTH),
+        new_vy = win_vy * WINDOW_SMOOTH + raw_vy * (1.0 - WINDOW_SMOOTH)
+
+    // Window acceleration as a velocity change this frame.
+    let ax = clamp(new_vx - win_vx, -MAX_SHAKE, MAX_SHAKE),
+        ay = clamp(new_vy - win_vy, -MAX_SHAKE, MAX_SHAKE)
+
+    win_vx = new_vx
+    win_vy = new_vy
+
+    if paused
+        return
+
+    if abs(ax) < 0.5 and abs(ay) < 0.5
+        return
+
+    // Inertia: balls are pushed opposite to the window's acceleration.
+    for ball in balls {
+        ball.vx -= ax * SHAKE_GAIN
+        ball.vy -= ay * SHAKE_GAIN
+    }
+}
+
+fun collide_walls(ball) {
+    let r = ball.radius,
+        width = ctx.width,
+        height = ctx.height
+
+    // Left wall
+    if ball.x - r < 0 {
+        ball.x = r
+        if ball.vx < 0
+            ball.vx = -ball.vx * WALL_BOUNCE
+    }
+
+    // Right wall
+    if ball.x + r > width {
+        ball.x = width - r
+        if ball.vx > 0
+            ball.vx = -ball.vx * WALL_BOUNCE
+    }
+
+    // Ceiling
+    if ball.y - r < 0 {
+        ball.y = r
+        if ball.vy < 0
+            ball.vy = -ball.vy * WALL_BOUNCE
+    }
+
+    // Floor
+    if ball.y + r > height {
+        ball.y = height - r
+
+        if ball.vy > 0
+            ball.vy = -ball.vy * WALL_BOUNCE
+
+        ball.vx *= 0.985
+
+        if abs(ball.vy) < 12 {
+            ball.vy = 0.0
+        }
+    }
+}
+
+fun resolve_collision(a, b) {
+    let dx = b.x - a.x,
+        dy = b.y - a.y,
+        distance_sq = dx * dx + dy * dy,
+        min_distance = a.radius + b.radius
+
+    if distance_sq >= min_distance * min_distance
+        return
+
+    let distance = m.sqrt(distance_sq)
+
+    if distance < 0.001 {
+        dx = 0.01
+        dy = 0.0
+        distance = 0.01
+    }
+
+    let nx = dx / distance,
+        ny = dy / distance,
+        overlap = min_distance - distance
+
+    // Separate overlapping balls according to their masses.
+    let total_mass = a.mass + b.mass
+
+    let move_a = overlap * b.mass / total_mass,
+        move_b = overlap * a.mass / total_mass
+
+    a.x -= nx * move_a
+    a.y -= ny * move_a
+
+    b.x += nx * move_b
+    b.y += ny * move_b
+
+    // Relative velocity along the collision normal.
+    let relative_vx = b.vx - a.vx,
+        relative_vy = b.vy - a.vy,
+        velocity_normal = relative_vx * nx + relative_vy * ny
+
+    // Only resolve balls moving toward each other.
+    if velocity_normal > 0
+        return
+
+    let restitution = BALL_BOUNCE,
+        impulse = -(1 + restitution) * velocity_normal /
+                  (1 / a.mass + 1 / b.mass)
+
+    let impulse_x = impulse * nx,
+        impulse_y = impulse * ny
+
+    a.vx -= impulse_x / a.mass
+    a.vy -= impulse_y / a.mass
+
+    b.vx += impulse_x / b.mass
+    b.vy += impulse_y / b.mass
+}
+
+fun update_physics(dt) {
+    // Substeps improve collision stability.
+    let steps = 4,
+        step_dt = dt / steps
+
+    for step in 0..steps {
+
+        // Apply gravity and update positions.
+        for ball in balls {
+            ball.vy += GRAVITY * step_dt
+
+            ball.vx *= FRICTION
+            ball.vy *= FRICTION
+
+            ball.x += ball.vx * step_dt
+            ball.y += ball.vy * step_dt
+
+            collide_walls(ball)
+        }
+
+        // Check every pair of balls.
+        for i in 0..#balls {
+            for j in (i + 1)..#balls {
+                resolve_collision(balls[i], balls[j])
+            }
+        }
+
+        // Keep balls inside the arena after collisions.
+        for ball in balls
+            collide_walls(ball)
+    }
+}
+
+fun draw_ball(canvas, ball) {
+    let r = ball.radius
+
+    draw.circle(
+        canvas,
+        ball.x,
+        ball.y,
+        r,
+        ball.color,
+        true
+    )
+}
+
+fun draw_arena(canvas) {
+    let width = ctx.width,
+        height = ctx.height
+
+    draw.clear(canvas, 0x101522)
+
+    // Arena border
+    draw.rect(
+        canvas,
+        1, 1,
+        width - 2,
+        height - 2,
+        0x667799,
+        false
+    )
+
+    // Floor line
+    draw.line(
+        canvas,
+        0, height - 1,
+        width, height - 1,
+        0x55AACC
+    )
+
+    draw.text(canvas, 20, 18, "BOUNCING BALLS", {
+        color: 0xFFFFFF,
+        size: 22,
+        bold: true
+    })
+
+    draw.text(canvas, 20, 48, "BALLS: " + #balls, {
+        color: 0x55CCFF,
+        size: 16,
+        bold: true
+    })
+
+    draw.text(canvas, 20, height - 28,
+        "SPACE: Add ball   R: Reset   P: Pause   C: Clear   Drag the window!", {
+            color: 0xAAAAAA,
+            size: 14
+        }
+    )
+}
+
+fun render(canvas) {
+    let now = clock(),
+        dt = now - frame_time
+
+    frame_time = now
+
+    if dt > 0.04
+        dt = 0.04
+
+    if dt < 0
+        dt = 0
+
+    // Keyboard input
+    let space_down = draw.key(canvas, draw.KEY_SPACE),
+        r_down = draw.key(canvas, draw.KEY_R),
+        p_down = draw.key(canvas, draw.KEY_P),
+        c_down = draw.key(canvas, draw.KEY_C)
+
+    if space_down and !space_old
+        spawn_ball()
+
+    if r_down and !restart_old
+        reset_simulation()
+
+    if p_down and !pause_old
+        paused = !paused
+
+    if c_down and !clear_old
+        balls = []
+
+    space_old = space_down
+    restart_old = r_down
+    pause_old = p_down
+    clear_old = c_down
+
+    // Window movement -> inertial push on the balls.
+    window_updateMotion(dt)
+
+    if !paused
+        update_physics(dt)
+
+    draw_arena(canvas)
+
+    for ball in balls
+        draw_ball(canvas, ball)
+
+    if paused {
+        draw.rect(canvas, 150, 250, 300, 90,
+                  0x202A40, true)
+
+        draw.text(canvas, 240, 280, "PAUSED", {
+            color: 0xFFCC44,
+            size: 30,
+            bold: true
+        })
+    }
+}
+
+fun start() {
+    random.seed(m.floor(clock() * 1000000))
+
+    balls = []
+
+    paused = false
+
+    space_old = false
+    restart_old = false
+    pause_old = false
+    clear_old = false
+
+    // Window tracking state
+    win_x = nil
+    win_y = nil
+    win_vx = 0.0
+    win_vy = 0.0
+
+    reset_simulation()
+}
+
+start()
+
+draw.animate(ctx, render)
+draw.run(ctx)

@@ -452,6 +452,7 @@ typedef struct PiContext
     void *gl_context;
     int width, height;
     bool running;
+    bool close_on_escape;
     bool cleaned; // Native draw resources have been released.
     float tx, ty, sx, sy, angle, alpha;
     void *font; // default font

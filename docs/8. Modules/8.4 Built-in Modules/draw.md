@@ -24,7 +24,7 @@ canvas for these action methods too. Queries such as `ctx.mouse()`, `ctx.key()`,
 `ctx.size()`, `ctx.poll()`, and `ctx.wait()` return values rather than the
 canvas and therefore end a chain.
 
-## `draw.canvas(width, height, title = nil, icon = nil, show_launch = true)`
+## `draw.canvas(width, height, title = nil, icon = nil, show_launch = true, close_on_escape = true)`
 
 Creates a drawing canvas or window.
 
@@ -39,11 +39,19 @@ draw.canvas(640, 480, "Demo", "assets/icon.png")
 ```
 
 For exported Windows packages, Pilang shows its launch screen before creating
-the first canvas. It uses the canvas dimensions, and is shown once per app by
-default. Pass `false` as the final argument to disable it:
+the first canvas. It uses the canvas dimensions, is shown once per app by
+default, and continues in the first canvas window. Pass `false` as the
+`show_launch` argument to disable it:
 
 ```swift
 draw.canvas(640, 480, "Demo", nil, false)
+```
+
+By default, pressing Escape closes the canvas. Set `close_on_escape=false` to
+handle Escape in the application instead:
+
+```swift
+draw.canvas(640, 480, "Demo", close_on_escape=false)
 ```
 
 The optional arguments may also be passed by name, so omitted options do not

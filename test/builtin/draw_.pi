@@ -77,6 +77,7 @@ fun paint(ctx) {
 let ctx = draw.canvas(720, 320, "positional title", nil,
                       title="PiLang draw use-case",
                       show_launch=true, show_launch=false,
+                      close_on_escape=false,
                       ignored_option=true)
 
 assert(draw.is_running(ctx) == true, "canvas() should create a running draw context")

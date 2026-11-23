@@ -81,26 +81,7 @@ COLORS = [
 ctx = draw.canvas(WIDTH, HEIGHT, "PiLang Tetris")
 clear_sound = audio.tone(880, .18)
 
-board = []
-piece = nil
-next = nil
-score = 0
-lines = 0
-over = false
-paused = false
-fall_time = 0.0
 frame_time = clock()
-
-left_old = false
-right_old = false
-down_old = false
-rotate_old = false
-drop_old = false
-pause_old = false
-restart_old = false
-left_wait = 0.0
-right_wait = 0.0
-down_wait = 0.0
 
 fun make_board() {
     let rows = []

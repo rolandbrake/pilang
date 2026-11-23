@@ -88,6 +88,7 @@ vids/
 main.pi
 # The package smoke test needs its manifest entry source in every clone.
 !test/package/main.pi
+!Dots and Boxs/main.pi
 dt_vm.c
 
 # Ignore Python bytecode and cache recursively

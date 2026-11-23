@@ -4,6 +4,9 @@ import fs
 
 assert(type(audio.load) == "function", "audio should expose load")
 assert(type(audio.tone) == "function", "audio should expose tone")
+assert(type(audio.pause_music) == "function", "audio should expose pause_music")
+assert(type(audio.resume_music) == "function", "audio should expose resume_music")
+assert(type(audio.music_volume) == "function", "audio should expose music_volume")
 
 
 let clip = audio.load("./sample.wav")
@@ -18,3 +21,10 @@ let tone = audio.tone(880, .1)
 assert(type(tone) == "audio", "tone should return an audio clip")
 assert(audio.duration(tone) > .09, "tone duration should be retained")
 assert(audio.play(tone) >= 0, "synthesized tones should play")
+
+assert(audio.music_volume(0.5) == 0.5, "music volume should be set")
+assert(audio.play_music("./sample.wav", -1), "music should play")
+assert(audio.pause_music(), "playing music should pause")
+assert(audio.music_isPlaying(), "paused music should remain active")
+assert(audio.resume_music(), "paused music should resume")
+audio.stop_music()

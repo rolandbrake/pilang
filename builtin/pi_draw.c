@@ -1,3 +1,4 @@
+// clang-format off
 #include "pi_draw.h"
 
 #include <math.h>
@@ -10,6 +11,7 @@
 #include <SDL2/SDL_image.h>
 #include <SDL2/SDL_ttf.h>
 #include "pi_font.h"
+#include "../src/pi_package.h"
 #ifdef __EMSCRIPTEN__
 
 #include <emscripten.h>
@@ -29,7 +31,6 @@ EM_JS(void, _web_canvas_init, (int w, int h), {
     };
 
     addEventListener('keydown', e => { Module.piKeys[e.keyCode] = true; });
-
     addEventListener('keyup', e => { Module.piKeys[e.keyCode] = false; });
 
     c.onmousemove = e =>
@@ -96,9 +97,14 @@ EM_JS(void, _web_canvas_image,
 
 EM_JS(void, _web_canvas_text,
       (const char *text, double x, double y, int color, int size,
-       int bold, int italic, const char *align, double alpha),
+       int bold, int italic, const char *font_path, const char *align,
+       double alpha),
       {
           const c = Module.piCtx;
+          const path = UTF8ToString(font_path);
+          const font = path && Module.piFonts && Module.piFonts[path]
+                           ? Module.piFonts[path]
+                           : "JetBrains Mono";
           const a = UTF8ToString(align);
 
           c.save();
@@ -111,7 +117,7 @@ EM_JS(void, _web_canvas_text,
           c.font =
               (bold ? "bold " : "") +
               (italic ? "italic " : "") +
-              size + 'px "JetBrains Mono", monospace';
+              size + 'px "' + font + '", monospace';
 
           c.textBaseline = 'top';
 
@@ -148,6 +154,15 @@ EM_JS(int, _web_mouse_left, (), {
     return Module.piMouse && Module.piMouse.left ? 1 : 0;
 });
 
+// Browser window position on the screen (used by draw.window_pos()).
+EM_JS(int, _web_window_x, (), {
+    return (window.screenX != = undefined ? window.screenX : window.screenLeft) | 0;
+});
+
+EM_JS(int, _web_window_y, (), {
+    return (window.screenY != = undefined ? window.screenY : window.screenTop) | 0;
+});
+
 EM_JS(int, _web_key_down, (int key), {
     const arrows = {
         1073741903 : 39,
@@ -174,7 +189,10 @@ EM_JS(void, _web_start_loop, (), {
 
     const tick = () =>
     {
-        if (Module._dw_web_runFrame())
+        const keepRunning = Module._dw_web_runFrame();
+        window.__piFrameResults = window.__piFrameResults || [];
+        window.__piFrameResults.push(keepRunning);
+        if (keepRunning)
         {
             Module.piFrameLoop = requestAnimationFrame(tick);
         }
@@ -217,6 +235,71 @@ typedef struct TransformState
 #define EVENT_QUEUE_CAPACITY 256
 static void _pump_events(VM *vm, PiContext *ctx);
 
+#ifndef __EMSCRIPTEN__
+/*
+ * Live frames while the OS window is being dragged/resized.
+ *
+ * On Windows (and some other platforms) the OS runs a modal loop while the
+ * user holds the title bar: SDL_PollEvent() does not return, so the normal
+ * frame loop in draw.run() freezes. SDL still calls event watches from inside
+ * that modal loop, so we render frames from there.
+ */
+static bool _in_frame = FALSE;
+static Uint32 _last_frame_tick = 0;
+#define LIVE_FRAME_MIN_MS 8
+
+static void _run_frame(VM *vm, PiContext *ctx)
+{
+    if (!IS_NIL(ctx->frame_callback))
+    {
+        Value args[1] = {NEW_OBJ((Object *)ctx)};
+        call_func(vm, AS_FUN(ctx->frame_callback), 1, args, NEW_NIL());
+    }
+    if (!ctx->running || ctx->cleaned)
+        return;
+
+    pt3d_RedrawContext(ctx);
+    SDL_RenderPresent((SDL_Renderer *)ctx->renderer);
+}
+
+static int SDLCALL _live_eventWatch(void *userdata, SDL_Event *event)
+{
+    PiContext *ctx = (PiContext *)userdata;
+
+    if (!ctx || !ctx->running || ctx->cleaned || !ctx->vm || _in_frame)
+        return 0;
+
+    if (event->type != SDL_WINDOWEVENT)
+        return 0;
+
+    switch (event->window.event)
+    {
+    case SDL_WINDOWEVENT_MOVED:
+    case SDL_WINDOWEVENT_EXPOSED:
+    case SDL_WINDOWEVENT_RESIZED:
+    case SDL_WINDOWEVENT_SIZE_CHANGED:
+        break;
+    default:
+        return 0;
+    }
+
+    if (ctx->window &&
+        event->window.windowID != SDL_GetWindowID((SDL_Window *)ctx->window))
+        return 0;
+
+    Uint32 now = SDL_GetTicks();
+    if (now - _last_frame_tick < LIVE_FRAME_MIN_MS)
+        return 0;
+    _last_frame_tick = now;
+
+    _in_frame = TRUE;
+    _run_frame(ctx->vm, ctx);
+    _in_frame = FALSE;
+
+    return 0;
+}
+#endif
+
 #ifdef __EMSCRIPTEN__
 static PiContext *web_loop_context = NULL;
 
@@ -226,6 +309,9 @@ static int _web_runFrame(void)
     VM *vm = ctx ? ctx->vm : NULL;
     if (!ctx || !vm || !ctx->running || ctx->cleaned)
     {
+        EM_ASM({
+            window.__piFrameStop = "invalid";
+        });
         if (web_loop_context == ctx)
             web_loop_context = NULL;
         return FALSE;
@@ -238,6 +324,7 @@ static int _web_runFrame(void)
         call_func(vm, AS_FUN(ctx->frame_callback), 1, args, NEW_NIL());
         if (!vm->running)
         {
+            EM_ASM({ window.__piFrameStop = "vm"; });
             dw_cleanupContext(ctx);
             return FALSE;
         }
@@ -252,6 +339,7 @@ static int _web_runFrame(void)
     }
     if (!ctx->running)
     {
+        EM_ASM({ window.__piFrameStop = "context"; });
         dw_cleanupContext(ctx);
         return FALSE;
     }
@@ -426,24 +514,15 @@ static void _parse_drawOptions(Value opts, int *color, char **font_path, int *fo
 
 static EventType _get_eventType(const char *name)
 {
-    if (strcmp(name, "keydown") == 0)
-        return EVENT_KEYDOWN;
-    if (strcmp(name, "keyup") == 0)
-        return EVENT_KEYUP;
-    if (strcmp(name, "mousedown") == 0)
-        return EVENT_MOUSEDOWN;
-    if (strcmp(name, "mouseup") == 0)
-        return EVENT_MOUSEUP;
-    if (strcmp(name, "mousemove") == 0)
-        return EVENT_MOUSEMOVE;
-    if (strcmp(name, "click") == 0)
-        return EVENT_CLICK;
-    if (strcmp(name, "scroll") == 0)
-        return EVENT_SCROLL;
-    if (strcmp(name, "resize") == 0)
-        return EVENT_RESIZE;
-    if (strcmp(name, "close") == 0)
-        return EVENT_CLOSE;
+    if (strcmp(name, "keydown") == 0)   return EVENT_KEYDOWN;
+    if (strcmp(name, "keyup") == 0)     return EVENT_KEYUP;
+    if (strcmp(name, "mousedown") == 0) return EVENT_MOUSEDOWN;
+    if (strcmp(name, "mouseup") == 0)   return EVENT_MOUSEUP;
+    if (strcmp(name, "mousemove") == 0) return EVENT_MOUSEMOVE;
+    if (strcmp(name, "click") == 0)     return EVENT_CLICK;
+    if (strcmp(name, "scroll") == 0)    return EVENT_SCROLL;
+    if (strcmp(name, "resize") == 0)    return EVENT_RESIZE;
+    if (strcmp(name, "close") == 0)     return EVENT_CLOSE;
     return -1;
 }
 
@@ -835,11 +914,13 @@ static void _pump_events(VM *vm, PiContext *ctx)
     while (SDL_PollEvent(&sdl_event))
 #endif
     {
+        bool escape_closes = ctx->close_on_escape &&
+                             sdl_event.type == SDL_KEYDOWN &&
+                             sdl_event.key.keysym.sym == SDLK_ESCAPE;
         bool closing = sdl_event.type == SDL_QUIT ||
                        (sdl_event.type == SDL_WINDOWEVENT &&
                         sdl_event.window.event == SDL_WINDOWEVENT_CLOSE) ||
-                       (sdl_event.type == SDL_KEYDOWN &&
-                        sdl_event.key.keysym.sym == SDLK_ESCAPE);
+                       escape_closes;
         if (closing)
             ctx->running = FALSE;
 
@@ -891,6 +972,13 @@ Value dw_canvas(VM *vm, int argc, Value *argv)
             vm_error(vm, "canvas() launch flag must be a boolean");
         show_launch = AS_BOOL(argv[4]);
     }
+    bool close_on_escape = TRUE;
+    if (argc > 5 && !IS_NIL(argv[5]))
+    {
+        if (!IS_BOOL(argv[5]))
+            vm_error(vm, "canvas() Escape behavior flag must be a boolean");
+        close_on_escape = AS_BOOL(argv[5]);
+    }
 
     /*
      * canvas() is a configuration-style API, so accept names for its
@@ -919,14 +1007,22 @@ Value dw_canvas(VM *vm, int argc, Value *argv)
                 vm_error(vm, "canvas() launch flag must be a boolean");
             show_launch = AS_BOOL(value);
         }
+        if (_kw_get(kwargs, "close_on_escape", &value) && !IS_NIL(value))
+        {
+            if (!IS_BOOL(value))
+                vm_error(vm, "canvas() Escape behavior flag must be a boolean");
+            close_on_escape = AS_BOOL(value);
+        }
     }
 
 #if defined(_WIN32) && !defined(__EMSCRIPTEN__)
+    SDL_Window *launch_window = NULL;
     if (show_launch)
-        package_showLaunchScreen(w, h, title);
+        launch_window = (SDL_Window *)package_showLaunchScreen(w, h, title);
 #endif
 
     PiContext *ctx = (PiContext *)new_context();
+    ctx->close_on_escape = close_on_escape;
 #ifdef __EMSCRIPTEN__
     _web_canvas_init(w, h);
     ctx->renderer = ctx;
@@ -936,11 +1032,16 @@ Value dw_canvas(VM *vm, int argc, Value *argv)
     return NEW_OBJ(add_obj(vm, (Object *)ctx));
 #else
 
-    ctx->window = SDL_CreateWindow(title,
-                                   SDL_WINDOWPOS_UNDEFINED,
-                                   SDL_WINDOWPOS_UNDEFINED,
-                                   w, h,
-                                   SDL_WINDOW_HIDDEN);
+    ctx->window = NULL;
+#if defined(_WIN32) && !defined(__EMSCRIPTEN__)
+    ctx->window = launch_window;
+#endif
+    if (!ctx->window)
+        ctx->window = SDL_CreateWindow(title,
+                                       SDL_WINDOWPOS_UNDEFINED,
+                                       SDL_WINDOWPOS_UNDEFINED,
+                                       w, h,
+                                       SDL_WINDOW_HIDDEN);
 
     if (!ctx->window)
     {
@@ -1002,7 +1103,9 @@ Value dw_run(VM *vm, int argc, Value *argv)
     _web_start_loop();
     return NEW_NIL();
 #else
-    SDL_Event e;
+    ctx->vm = vm;
+    SDL_AddEventWatch(_live_eventWatch, ctx);
+
     while (ctx->running)
     {
         Uint32 frame_start = SDL_GetTicks();
@@ -1010,23 +1113,20 @@ Value dw_run(VM *vm, int argc, Value *argv)
         if (!ctx->running)
             break;
 
-        if (!IS_NIL(ctx->frame_callback))
-        {
-            Value args[1] = {argv[0]};
-            Function *func = AS_FUN(ctx->frame_callback);
-            call_func(vm, func, 1, args, NEW_NIL());
-        }
+        _in_frame = TRUE;
+        _last_frame_tick = SDL_GetTicks();
+        _run_frame(vm, ctx);
+        _in_frame = FALSE;
+
         if (!ctx->running)
             break;
-
-        pt3d_RedrawContext(ctx);
-
-        SDL_RenderPresent(ctx->renderer);
 
         Uint32 elapsed = SDL_GetTicks() - frame_start;
         if (elapsed < 16)
             SDL_Delay(16 - elapsed);
     }
+
+    SDL_DelEventWatch(_live_eventWatch, ctx);
 
     dw_cleanupContext(ctx);
 
@@ -1536,6 +1636,7 @@ Value dw_text(VM *vm, int argc, Value *argv)
 
 #ifdef __EMSCRIPTEN__
     _web_canvas_text(text, x, y, color, font_size, bold, italic,
+                     font_path ? font_path : "",
                      align ? align : "", ctx->alpha);
     free(text);
     return NEW_NIL();
@@ -1996,6 +2097,170 @@ Value dw_wait(VM *vm, int argc, Value *argv)
     return NEW_NIL();
 }
 
+bool dw_contextGet(VM *vm, PiContext *ctx, const char *name, Value *result)
+{
+    SDL_Window *window = (SDL_Window *)ctx->window;
+
+    if (strcmp(name, "width") == 0)
+    {
+        int w = ctx->width;
+        int h = ctx->height;
+
+        if (window)
+            SDL_GetWindowSize(window, &w, &h);
+
+        ctx->width = w;
+        ctx->height = h;
+
+        *result = NEW_NUM(w);
+        return TRUE;
+    }
+
+    if (strcmp(name, "height") == 0)
+    {
+        int w = ctx->width;
+        int h = ctx->height;
+
+        if (window)
+            SDL_GetWindowSize(window, &w, &h);
+
+        ctx->width = w;
+        ctx->height = h;
+
+        *result = NEW_NUM(h);
+        return TRUE;
+    }
+
+    if (strcmp(name, "x") == 0 || strcmp(name, "y") == 0)
+    {
+        int x = 0, y = 0;
+
+        if (window)
+            SDL_GetWindowPosition(window, &x, &y);
+
+        *result = NEW_NUM(strcmp(name, "x") == 0 ? x : y);
+        return TRUE;
+    }
+
+    if (strcmp(name, "title") == 0)
+    {
+        const char *title = window ? SDL_GetWindowTitle(window) : "";
+
+        *result = NEW_OBJ(add_obj(
+            vm,
+            (Object *)new_pistring(strdup(title))));
+
+        return TRUE;
+    }
+
+    if (strcmp(name, "fullscreen") == 0)
+    {
+        bool fullscreen = FALSE;
+
+        if (window)
+        {
+            Uint32 flags = SDL_GetWindowFlags(window);
+
+            fullscreen = (flags & SDL_WINDOW_FULLSCREEN) != 0;
+        }
+
+        *result = NEW_BOOL(fullscreen);
+        return TRUE;
+    }
+
+    return FALSE;
+}
+
+bool dw_contextSet(VM *vm, PiContext *ctx, const char *name, Value value)
+{
+    SDL_Window *window = (SDL_Window *)ctx->window;
+
+    if (strcmp(name, "width") == 0 ||
+        strcmp(name, "height") == 0)
+    {
+        if (!IS_NUM(value))
+            vm_error(vm, "Window dimensions must be numbers.");
+
+        int w = ctx->width;
+        int h = ctx->height;
+
+        if (window)
+            SDL_GetWindowSize(window, &w, &h);
+
+        int dimension = (int)AS_NUM(value);
+
+        if (dimension <= 0)
+            vm_error(vm, "Window dimensions must be positive.");
+
+        if (strcmp(name, "width") == 0)
+            w = dimension;
+        else
+            h = dimension;
+
+        ctx->width = w;
+        ctx->height = h;
+
+        if (window)
+            SDL_SetWindowSize(window, w, h);
+
+        return TRUE;
+    }
+
+    if (strcmp(name, "x") == 0 ||
+        strcmp(name, "y") == 0)
+    {
+        if (!IS_NUM(value))
+            vm_error(vm, "Window position must be a number.");
+
+        if (window)
+        {
+            int x, y;
+            SDL_GetWindowPosition(window, &x, &y);
+
+            if (strcmp(name, "x") == 0)
+                x = (int)AS_NUM(value);
+            else
+                y = (int)AS_NUM(value);
+
+            SDL_SetWindowPosition(window, x, y);
+        }
+
+        return TRUE;
+    }
+
+    if (strcmp(name, "title") == 0)
+    {
+        if (!IS_STRING(value))
+            vm_error(vm, "Window title must be a string.");
+
+        if (window)
+            SDL_SetWindowTitle(window, AS_CSTRING(value));
+
+        return TRUE;
+    }
+
+    if (strcmp(name, "fullscreen") == 0)
+    {
+        if (!IS_BOOL(value))
+            vm_error(vm, "Fullscreen must be a boolean.");
+
+        if (window)
+        {
+            Uint32 flags = AS_BOOL(value)
+                               ? SDL_WINDOW_FULLSCREEN_DESKTOP
+                               : 0;
+
+            if (SDL_SetWindowFullscreen(window, flags) != 0)
+                vm_errorf(vm, "Failed to change fullscreen mode: %s",
+                          SDL_GetError());
+        }
+
+        return TRUE;
+    }
+
+    return FALSE;
+}
+
 // Module Registration
 static BuiltinConst draw_const[] = {
     {"COLOR_BLACK", NEW_NUM(0x000000)},
@@ -2125,6 +2390,7 @@ static BuiltinConst draw_const[] = {
 static BuiltinFunc draw_funcs[] = {
     {"canvas", dw_canvas},
     {"run", dw_run},
+    {"size", dw_size},
     {"clear", dw_clear},
     {"pixel", dw_pixel},
     {"line", dw_line},
