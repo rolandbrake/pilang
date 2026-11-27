@@ -1869,14 +1869,6 @@ OP_STORE_GLOBAL:
 OP_LOAD_GLOBAL:
     {
         uint8_t index = code[pc++];
-        if (function && function->global_valid &&
-            function->glonal_index == index &&
-            function->globals == vm->globals)
-        {
-            vm->stack[vm->sp++] = NEW_OBJ((Object *)function);
-            VM_DISPATCH_SAFE();
-        }
-
         char *name = string_get(vm->names, index);
         if (function && function->global_valid &&
             function->globals == vm->globals &&

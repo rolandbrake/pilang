@@ -33,7 +33,7 @@ fun random_color() {
     return COLORS[random.randint(0, #COLORS - 1)]
 }
 
-fun clamp(v, lo, hi) {
+fun _clamp(v, lo, hi) {
     if v < lo
         return lo
     if v > hi
@@ -75,7 +75,7 @@ fun spawn_ball(x = nil, y = nil) {
 fun reset_simulation() {
     balls = []
 
-    for i in 0..20 {
+    for i in 0..25 {
         spawn_ball(
             random.randint(80, ctx.width - 80),
             random.randint(60, 300)
@@ -114,8 +114,8 @@ fun window_updateMotion(dt) {
         new_vy = win_vy * WINDOW_SMOOTH + raw_vy * (1.0 - WINDOW_SMOOTH)
 
     // Window acceleration as a velocity change this frame.
-    let ax = clamp(new_vx - win_vx, -MAX_SHAKE, MAX_SHAKE),
-        ay = clamp(new_vy - win_vy, -MAX_SHAKE, MAX_SHAKE)
+    let ax = _clamp(new_vx - win_vx, -MAX_SHAKE, MAX_SHAKE),
+        ay = _clamp(new_vy - win_vy, -MAX_SHAKE, MAX_SHAKE)
 
     win_vx = new_vx
     win_vy = new_vy

@@ -1,0 +1,153 @@
+
+const _BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+const _BASE64_URLSAFE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+
+// Internal encoding implementation
+fun encode(text = "", alphabet = _BASE64, padding = true, url_safe = false) {
+    let out = "",
+        i = 0,
+        length = #text
+
+    if (url_safe)
+        alphabet = _BASE64_URLSAFE
+
+    while (i < length) {
+        let remaining = length - i,
+            a = ord(text[i]),
+            b = remaining > 1 ? ord(text[i + 1]) : 0,
+            c = remaining > 2 ? ord(text[i + 2]) : 0
+
+        let v1 = a >> 2,
+            v2 = ((a & 3) << 4) | (b >> 4),
+            v3 = ((b & 15) << 2) | (c >> 6),
+            v4 = c & 63
+
+        out += alphabet[v1]
+        out += alphabet[v2]
+
+        if (remaining > 1)
+            out += alphabet[v3]
+        else if (padding)
+            out += "="
+
+        if (remaining > 2)
+            out += alphabet[v4]
+        else if (padding)
+            out += "="
+
+        i += 3
+    }
+
+    return out
+}
+
+
+// Internal decoding implementation
+fun decode(text = "", alphabet = _BASE64, url_safe = false) {    
+    let out = "",
+        i = 0,
+        length = #text
+
+    if (url_safe)
+        alphabet = _BASE64_URLSAFE
+
+    // Validate input length
+    if (length % 4 == 1)
+        error("Invalid Base64 length")
+
+    // Check padding
+    let padded = length > 0 && text[length - 1] == '='
+
+    if (padded && length % 4 != 0)
+        error("Invalid Base64 padding")
+
+    while (i < length) {
+        let remaining = length - i
+
+        if (remaining < 2)
+            error("Invalid Base64 input")
+
+        // Read first two characters
+        let a = index(alphabet, text[i]),
+            b = index(alphabet, text[i + 1])
+
+        if (a < 0 || b < 0)
+            error("Invalid Base64 character")
+
+        // Read optional third and fourth characters
+        let has_c = remaining > 2 && text[i + 2] != '=',
+            has_d = remaining > 3 && text[i + 3] != '=',
+            c = 0,
+            d = 0
+
+        // Validate padding placement
+        if (remaining == 2 && padded)
+            error("Invalid Base64 padding")
+
+        if (remaining == 3 && text[i + 2] == '=')
+            error("Invalid Base64 padding")
+
+        if (remaining >= 4) {
+            if (text[i + 2] == '=') {
+                if (text[i + 3] != '=' || i + 4 != length)
+                    error("Invalid Base64 padding")
+            }
+            else if (text[i + 3] == '=') {
+                if (i + 4 != length)
+                    error("Invalid Base64 padding")
+            }
+        }
+
+        if (remaining < 4 && padded)
+            error("Invalid Base64 padding")
+
+        // Decode third character
+        if (has_c) {
+            c = index(alphabet, text[i + 2])
+
+            if (c < 0)
+                error("Invalid Base64 character")
+        }
+
+        // Decode fourth character
+        if (has_d) {
+            d = index(alphabet, text[i + 3])
+
+            if (d < 0)
+                error("Invalid Base64 character")
+        }
+
+        // Validate unused trailing bits
+        if (!has_c && (b & 15) != 0)
+            error("Invalid Base64 trailing bits")
+
+        if (has_c && !has_d && (c & 3) != 0)
+            error("Invalid Base64 trailing bits")
+
+        // Decode bytes
+        let byte1 = (a << 2) | (b >> 4)
+        out += char(byte1)
+
+        if (has_c) {
+            let byte2 = ((b & 15) << 4) | (c >> 2)
+            out += char(byte2)
+        }
+
+        if (has_d) {
+            let byte3 = ((c & 3) << 6) | d
+            out += char(byte3)
+        }
+
+        if (text[i + 2] == '=' || (remaining > 3 && text[i + 3] == '=')) {
+            if (i + 4 != length)
+                error("Invalid Base64 padding")
+
+            break
+        }
+
+        i += 4
+    }
+
+    return out
+}
