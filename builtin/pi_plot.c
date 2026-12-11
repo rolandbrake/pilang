@@ -404,8 +404,8 @@ static void _chart_computeBounds(PiChart *c)
             {
                 PiTensor *U = AS_TENSOR(*(Value *)_list_getAt(items, 1));
                 PiTensor *V = AS_TENSOR(*(Value *)_list_getAt(items, 2));
-                int rows = U->rows < V->rows ? U->rows : V->rows;
-                int cols = U->cols < V->cols ? U->cols : V->cols;
+                int rows = TENSOR_ROWS(U) < TENSOR_ROWS(V) ? TENSOR_ROWS(U) : TENSOR_ROWS(V);
+                int cols = TENSOR_COLS(U) < TENSOR_COLS(V) ? TENSOR_COLS(U) : TENSOR_COLS(V);
                 xmin = fmin(xmin, 0.0);
                 xmax = fmax(xmax, cols > 1 ? (double)(cols - 1) : 1.0);
                 ymin = fmin(ymin, 0.0);
@@ -421,9 +421,9 @@ static void _chart_computeBounds(PiChart *c)
                 continue;
             PiTensor *M = AS_TENSOR(*mv);
             xmin = 0;
-            xmax = M->cols > 0 ? M->cols : 1;
+            xmax = TENSOR_COLS(M) > 0 ? TENSOR_COLS(M) : 1;
             ymin = 0;
-            ymax = M->rows > 0 ? M->rows : 1;
+            ymax = TENSOR_ROWS(M) > 0 ? TENSOR_ROWS(M) : 1;
         }
         else if (!strcmp(kind, "imshow"))
         {
@@ -436,9 +436,9 @@ static void _chart_computeBounds(PiChart *c)
                 if (M->ndim == 2)
                 {
                     xmin = 0;
-                    xmax = M->cols > 0 ? M->cols : 1;
+                    xmax = TENSOR_COLS(M) > 0 ? TENSOR_COLS(M) : 1;
                     ymin = 0;
-                    ymax = M->rows > 0 ? M->rows : 1;
+                    ymax = TENSOR_ROWS(M) > 0 ? TENSOR_ROWS(M) : 1;
                 }
                 else if (M->ndim == 3 && M->shape[2] >= 1 && M->shape[2] <= 4)
                 {
@@ -1736,10 +1736,10 @@ static void _draw_heatmap(DrawContext *dc, List *items,
 
     double zmin = INFINITY, zmax = -INFINITY;
     int indices[2];
-    for (int row = 0; row < M->rows; row++)
+    for (int row = 0; row < TENSOR_ROWS(M); row++)
     {
         indices[0] = row;
-        for (int col = 0; col < M->cols; col++)
+        for (int col = 0; col < TENSOR_COLS(M); col++)
         {
             indices[1] = col;
             double z = tensor_get(M, indices);
@@ -1752,10 +1752,10 @@ static void _draw_heatmap(DrawContext *dc, List *items,
     if (zmax <= zmin)
         zmax = zmin + 1e-9;
 
-    for (int row = 0; row < M->rows; row++)
+    for (int row = 0; row < TENSOR_ROWS(M); row++)
     {
         indices[0] = row;
-        for (int col = 0; col < M->cols; col++)
+        for (int col = 0; col < TENSOR_COLS(M); col++)
         {
             indices[1] = col;
             double z = tensor_get(M, indices);
@@ -1779,12 +1779,12 @@ static void _draw_heatmap(DrawContext *dc, List *items,
     if (dc->chart->show_grid && cell_size > 10)
     {
         _set_drawColor(dc->r, 0xffffff, 180);
-        for (int col = 1; col < M->cols; col++)
+        for (int col = 1; col < TENSOR_COLS(M); col++)
         {
             int x = heatmap_start_x + (int)(col * cell_size);
             SDL_RenderDrawLine(dc->r, x, heatmap_start_y, x, heatmap_start_y + heatmap_height);
         }
-        for (int row = 1; row < M->rows; row++)
+        for (int row = 1; row < TENSOR_ROWS(M); row++)
         {
             int y = heatmap_start_y + (int)(row * cell_size);
             SDL_RenderDrawLine(dc->r, heatmap_start_x, y, heatmap_start_x + heatmap_width, y);
@@ -1838,15 +1838,15 @@ static void _draw_imshowTensor2D(DrawContext *dc, PiTensor *M,
     _tensor_minmax(M, &zmin, &zmax);
 
     int idx[2];
-    for (int row = 0; row < M->rows; row++)
+    for (int row = 0; row < TENSOR_ROWS(M); row++)
     {
         idx[0] = row;
-        int y0 = start_y + (int)((double)row * height / M->rows);
-        int y1 = start_y + (int)((double)(row + 1) * height / M->rows);
+        int y0 = start_y + (int)((double)row * height / TENSOR_ROWS(M));
+        int y1 = start_y + (int)((double)(row + 1) * height / TENSOR_ROWS(M));
         if (y1 <= y0)
             y1 = y0 + 1;
 
-        for (int col = 0; col < M->cols; col++)
+        for (int col = 0; col < TENSOR_COLS(M); col++)
         {
             idx[1] = col;
             double z = tensor_get(M, idx);
@@ -1860,8 +1860,8 @@ static void _draw_imshowTensor2D(DrawContext *dc, PiTensor *M,
             _heatmap_rgb(t, &R, &G, &B);
             SDL_SetRenderDrawColor(dc->r, R, G, B, 255);
 
-            int x0 = start_x + (int)((double)col * width / M->cols);
-            int x1 = start_x + (int)((double)(col + 1) * width / M->cols);
+            int x0 = start_x + (int)((double)col * width / TENSOR_COLS(M));
+            int x1 = start_x + (int)((double)(col + 1) * width / TENSOR_COLS(M));
             if (x1 <= x0)
                 x1 = x0 + 1;
 
@@ -1870,18 +1870,18 @@ static void _draw_imshowTensor2D(DrawContext *dc, PiTensor *M,
         }
     }
 
-    if (dc->chart->show_grid && M->rows <= 80 && M->cols <= 80 && width / M->cols > 4 && height / M->rows > 4)
+    if (dc->chart->show_grid && TENSOR_ROWS(M) <= 80 && TENSOR_COLS(M) <= 80 && width / TENSOR_COLS(M) > 4 && height / TENSOR_ROWS(M) > 4)
     {
         SDL_SetRenderDrawBlendMode(dc->r, SDL_BLENDMODE_BLEND);
         _set_drawColor(dc->r, 0xffffff, 95);
-        for (int col = 1; col < M->cols; col++)
+        for (int col = 1; col < TENSOR_COLS(M); col++)
         {
-            int x = start_x + (int)((double)col * width / M->cols);
+            int x = start_x + (int)((double)col * width / TENSOR_COLS(M));
             SDL_RenderDrawLine(dc->r, x, start_y, x, start_y + height);
         }
-        for (int row = 1; row < M->rows; row++)
+        for (int row = 1; row < TENSOR_ROWS(M); row++)
         {
-            int y = start_y + (int)((double)row * height / M->rows);
+            int y = start_y + (int)((double)row * height / TENSOR_ROWS(M));
             SDL_RenderDrawLine(dc->r, start_x, y, start_x + width, y);
         }
         SDL_SetRenderDrawBlendMode(dc->r, SDL_BLENDMODE_NONE);
@@ -2107,7 +2107,7 @@ static void _draw_gridAxisTicks(SDL_Renderer *r, TTF_Font *font,
 
 static int _tensor_value(PiTensor *M, int row, int col, double *out)
 {
-    if (!M || row < 0 || col < 0 || row >= M->rows || col >= M->cols)
+    if (!M || row < 0 || col < 0 || row >= TENSOR_ROWS(M) || col >= TENSOR_COLS(M))
         return 0;
     int idx[2] = {row, col};
     *out = tensor_get(M, idx);
@@ -2119,10 +2119,10 @@ static void _tensor_minmax(PiTensor *M, double *zmin, double *zmax)
     *zmin = INFINITY;
     *zmax = -INFINITY;
     int idx[2];
-    for (int r = 0; r < M->rows; r++)
+    for (int r = 0; r < TENSOR_ROWS(M); r++)
     {
         idx[0] = r;
-        for (int c = 0; c < M->cols; c++)
+        for (int c = 0; c < TENSOR_COLS(M); c++)
         {
             idx[1] = c;
             double z = tensor_get(M, idx);
@@ -2153,8 +2153,8 @@ static void _map_gridPoint(PiTensor *M, double x, double y,
                            int start_x, int start_y, int width, int height,
                            int *px, int *py)
 {
-    double max_x = M->cols > 1 ? (double)(M->cols - 1) : 1.0;
-    double max_y = M->rows > 1 ? (double)(M->rows - 1) : 1.0;
+    double max_x = TENSOR_COLS(M) > 1 ? (double)(TENSOR_COLS(M) - 1) : 1.0;
+    double max_y = TENSOR_ROWS(M) > 1 ? (double)(TENSOR_ROWS(M) - 1) : 1.0;
     *px = start_x + (int)lrint((x / max_x) * width);
     *py = start_y + (int)lrint((y / max_y) * height);
 }
@@ -2175,7 +2175,7 @@ static void _draw_contour(DrawContext *dc, List *items,
     if (!IS_TENSOR(*mv) || AS_TENSOR(*mv)->ndim != 2)
         return;
     PiTensor *M = AS_TENSOR(*mv);
-    if (M->rows < 2 || M->cols < 2)
+    if (TENSOR_ROWS(M) < 2 || TENSOR_COLS(M) < 2)
         return;
 
     int levels = 16;
@@ -2222,9 +2222,9 @@ static void _draw_contour(DrawContext *dc, List *items,
             _set_drawColor(dc->r, col, 230);
         }
 
-        for (int row = 0; row < M->rows - 1; row++)
+        for (int row = 0; row < TENSOR_ROWS(M) - 1; row++)
         {
-            for (int c = 0; c < M->cols - 1; c++)
+            for (int c = 0; c < TENSOR_COLS(M) - 1; c++)
             {
                 double z00, z10, z11, z01;
                 _tensor_value(M, row, c, &z00);
@@ -2416,8 +2416,8 @@ static void _draw_VectorField(DrawContext *dc, List *items, int stream_mode,
         }
         PiTensor *U = AS_TENSOR(*uv);
         PiTensor *V = AS_TENSOR(*vv);
-        int rows = U->rows < V->rows ? U->rows : V->rows;
-        int cols = U->cols < V->cols ? U->cols : V->cols;
+        int rows = TENSOR_ROWS(U) < TENSOR_ROWS(V) ? TENSOR_ROWS(U) : TENSOR_ROWS(V);
+        int cols = TENSOR_COLS(U) < TENSOR_COLS(V) ? TENSOR_COLS(U) : TENSOR_COLS(V);
         if (rows <= 0 || cols <= 0)
         {
             SDL_RenderSetClipRect(dc->r, NULL);
@@ -2565,8 +2565,8 @@ Value pt_show(VM *vm, int argc, Value *argv)
                 if (IS_TENSOR(*mv) && AS_TENSOR(*mv)->ndim == 2)
                 {
                     grid_matrix = AS_TENSOR(*mv);
-                    grid_rows = grid_matrix->rows;
-                    grid_cols = grid_matrix->cols;
+                    grid_rows = TENSOR_ROWS(grid_matrix);
+                    grid_cols = TENSOR_COLS(grid_matrix);
                 }
             }
             break;
@@ -2584,8 +2584,8 @@ Value pt_show(VM *vm, int argc, Value *argv)
                     if (M->ndim == 2)
                     {
                         grid_matrix = M;
-                        grid_rows = M->rows;
-                        grid_cols = M->cols;
+                        grid_rows = TENSOR_ROWS(M);
+                        grid_cols = TENSOR_COLS(M);
                     }
                     else if (M->ndim == 3)
                     {

@@ -281,18 +281,26 @@ typedef struct
         double *f64;  /* TN_FLOAT64 - 64-bit IEEE double                 */
         int32_t *i32; /* TN_INT32   - 32-bit signed integer              */
         int64_t *i64; /* TN_INT64   - 64-bit signed integer              */
+        uint8_t *u8;  /* TN_BOOL (0 or 1) */
         void *raw;    /* untyped pointer used for float casts in getFlat */
 
     } data; // union for different data types
+
+    struct PiTensor *base; /* root owner if this is a view, else NULL */
+    int64_t offset;        /* first element, in elements */
+
 
     TensorType type; // data type (e.g., float32, int64)
     int *shape;      // array of dimensions
     int *strides;    // steps in memory for each dimension
     int ndim;        // number of dimensions
     int size;        // total number of elements
-    int rows;        // cached shape[0] for rank-2 matrix compatibility helpers
-    int cols;        // cached shape[1] for rank-2 matrix compatibility helpers
+
     int current;     // Iterator state along the first dimension
+
+    uint8_t is_dense; // 1 if the tensor is dense (contiguous), 0 if sparse or view
+    uint8_t is_view;  // 1 if the tensor is a view of another
+
 } PiTensor;
 
 typedef struct PiClass

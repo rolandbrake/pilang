@@ -126,9 +126,6 @@ static Object *_new_tensorWithInit(int ndim, int *shape, TensorType type, bool z
     tensor->ndim = ndim;
     tensor->size = 1;
     tensor->current = 0;
-    tensor->rows = ndim > 0 ? shape[0] : 0;
-    tensor->cols = ndim > 1 ? shape[1] : 1;
-
     tensor->shape = malloc(sizeof(int) * (size_t)ndim);
     tensor->strides = malloc(sizeof(int) * (size_t)ndim);
     if (!tensor->shape || !tensor->strides)

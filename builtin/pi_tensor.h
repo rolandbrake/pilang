@@ -4,6 +4,9 @@
 #include "../src/pi_value.h"
 #include "../src/pi_vm.h"
 
+#define TENSOR_ROWS(t) ((t)->ndim >= 2 ? (t)->shape[0] : 0)
+#define TENSOR_COLS(t) ((t)->ndim >= 2 ? (t)->shape[1] : 0)
+
 // Creation
 Value tn_zeros(VM *vm, int argc, Value *argv);
 Value tn_ones(VM *vm, int argc, Value *argv);
@@ -24,7 +27,6 @@ Value tn_size(VM *vm, int argc, Value *argv);
 Value tn_reshape(VM *vm, int argc, Value *argv);
 Value tn_slice(VM *vm, int argc, Value *argv);
 Value tn_concat(VM *vm, int argc, Value *argv);
-
 
 Value tn_flatten(VM *vm, int argc, Value *argv);
 Value tn_transpose(VM *vm, int argc, Value *argv);
@@ -50,7 +52,6 @@ Value tn_clip(VM *vm, int argc, Value *argv);
 Value tn_sign(VM *vm, int argc, Value *argv);
 Value tn_apply(VM *vm, int argc, Value *argv);
 
-
 Value tn_conv2d(VM *vm, int argc, Value *argv);
 Value tn_avgpool2d(VM *vm, int argc, Value *argv);
 Value tn_dense(VM *vm, int argc, Value *argv);
@@ -60,7 +61,6 @@ Value tn_trainClassifierHead(VM *vm, int argc, Value *argv);
 Value tn_matmult(VM *vm, int argc, Value *argv);
 Value tn_dot(VM *vm, int argc, Value *argv);
 Value tn_cross(VM *vm, int argc, Value *argv);
-
 
 // Linear Algebra
 Value tn_solve(VM *vm, int argc, Value *argv);

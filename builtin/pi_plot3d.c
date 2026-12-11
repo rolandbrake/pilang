@@ -313,7 +313,7 @@ Value pt3d_scatter(VM *vm, int argc, Value *argv)
     }
 
     int valid_lists = argc >= 4 && IS_LIST(argv[1]) && IS_LIST(argv[2]) && IS_LIST(argv[3]);
-    int valid_tensor = argc >= 2 && IS_TENSOR(argv[1]) && AS_TENSOR(argv[1])->ndim == 2 && AS_TENSOR(argv[1])->cols >= 3;
+    int valid_tensor = argc >= 2 && IS_TENSOR(argv[1]) && AS_TENSOR(argv[1])->ndim == 2 && TENSOR_COLS(AS_TENSOR(argv[1])) >= 3;
 
     if (!valid_lists && !valid_tensor)
     {
@@ -555,10 +555,10 @@ static void _tensor_minmax(PiTensor *M, double *zmin, double *zmax)
     *zmax = -INFINITY;
 
     int idx[2];
-    for (int r = 0; r < M->rows; r++)
+    for (int r = 0; r < TENSOR_ROWS(M); r++)
     {
         idx[0] = r;
-        for (int c = 0; c < M->cols; c++)
+        for (int c = 0; c < TENSOR_COLS(M); c++)
         {
             idx[1] = c;
             double z = tensor_get(M, idx);
@@ -1384,8 +1384,8 @@ static int _scatter_count(List *items)
     if (LIST_SIZE(items) >= 2 && IS_TENSOR(*(Value *)_list_getAt(items, 1)))
     {
         PiTensor *T = AS_TENSOR(*(Value *)_list_getAt(items, 1));
-        if (T->ndim == 2 && T->cols >= 3)
-            return T->rows;
+        if (T->ndim == 2 && TENSOR_COLS(T) >= 3)
+            return TENSOR_ROWS(T);
     }
 
     return 0;
@@ -1417,7 +1417,7 @@ static int _scatter_PointAt(List *items, int i, double *x, double *y, double *z)
     if (LIST_SIZE(items) >= 2 && IS_TENSOR(*(Value *)_list_getAt(items, 1)))
     {
         PiTensor *T = AS_TENSOR(*(Value *)_list_getAt(items, 1));
-        if (T->ndim != 2 || T->cols < 3)
+        if (T->ndim != 2 || TENSOR_COLS(T) < 3)
             return 0;
 
         *x = tensor_get(T, (int[]){i, 0});
@@ -1734,7 +1734,7 @@ static void _draw_AllScatter3d(SDL_Renderer *r, TTF_Font *font,
 static void _draw_surface(SDL_Renderer *r, PiChart3D *chart, Projector3D *proj,
                           SurfaceData *data, Plot3DSeriesStyle *style)
 {
-    int face_count = (data->M->rows - 1) * (data->M->cols - 1);
+    int face_count = (TENSOR_ROWS(data->M) - 1) * (TENSOR_COLS(data->M) - 1);
     if (face_count <= 0)
         return;
 
@@ -1761,9 +1761,9 @@ static void _draw_surface(SDL_Renderer *r, PiChart3D *chart, Projector3D *proj,
     for (size_t i = 0; i < pixels; i++)
         zbuf[i] = -DBL_MAX;
 
-    for (int row = 0; row < data->M->rows - 1; row++)
+    for (int row = 0; row < TENSOR_ROWS(data->M) - 1; row++)
     {
-        for (int col = 0; col < data->M->cols - 1; col++)
+        for (int col = 0; col < TENSOR_COLS(data->M) - 1; col++)
         {
             double z00 = _tensor_at(data->M, row, col);
             double z10 = _tensor_at(data->M, row, col + 1);
@@ -1795,9 +1795,9 @@ static void _draw_WireGrid(SDL_Renderer *r, Projector3D *proj, SurfaceData *data
 {
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
 
-    for (int row = 0; row < data->M->rows; row++)
+    for (int row = 0; row < TENSOR_ROWS(data->M); row++)
     {
-        for (int col = 0; col < data->M->cols - 1; col++)
+        for (int col = 0; col < TENSOR_COLS(data->M) - 1; col++)
         {
             double z0 = _tensor_at(data->M, row, col);
             double z1 = _tensor_at(data->M, row, col + 1);
@@ -1822,9 +1822,9 @@ static void _draw_WireGrid(SDL_Renderer *r, Projector3D *proj, SurfaceData *data
         }
     }
 
-    for (int col = 0; col < data->M->cols; col++)
+    for (int col = 0; col < TENSOR_COLS(data->M); col++)
     {
-        for (int row = 0; row < data->M->rows - 1; row++)
+        for (int row = 0; row < TENSOR_ROWS(data->M) - 1; row++)
         {
             double z0 = _tensor_at(data->M, row, col);
             double z1 = _tensor_at(data->M, row + 1, col);
@@ -1864,13 +1864,13 @@ static void _draw_SurfaceLike(SDL_Renderer *r, TTF_Font *font,
         return;
 
     PiTensor *M = AS_TENSOR(*mv);
-    if (M->rows < 2 || M->cols < 2)
+    if (TENSOR_ROWS(M) < 2 || TENSOR_COLS(M) < 2)
         return;
 
     SurfaceData data;
     data.M = M;
-    data.rows = (double)M->rows;
-    data.cols = (double)M->cols;
+    data.rows = (double)TENSOR_ROWS(M);
+    data.cols = (double)TENSOR_COLS(M);
     data.xmin = 0.0;
     data.xmax = data.cols - 1.0;
     data.ymin = 0.0;
