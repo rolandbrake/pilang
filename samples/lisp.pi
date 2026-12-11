@@ -210,8 +210,8 @@
    ENVIRONMENT (SCOPE)
    -----------------------------------------------------------------------------
    An environment is a map with two fields:
-     • data   — a string-keyed map of name -> value bindings in this scope
-     • outer  — a reference to the enclosing (parent) scope, or nil at top level
+     • data   - a string-keyed map of name -> value bindings in this scope
+     • outer  - a reference to the enclosing (parent) scope, or nil at top level
 
    When a variable is looked up, we walk the chain: current -> outer -> ... until
    the name is found or we run out of scopes (unbound symbol error).
@@ -274,13 +274,13 @@ fun is_digit(ch) {
 
 /* True if `text` represents a Lisp number literal (integer or float,
    optionally negative).  The check is done in two stages:
-     1. Ask Pilang's built-in is_num() — catches native number values that
+     1. Ask Pilang's built-in is_num() - catches native number values that
         were already parsed by the host language.
      2. Manually scan the string for a valid decimal representation:
           optional leading "-", one or more digits, at most one ".".
    The "_" prefix trick strips the first character of a slice to avoid
    the Pilang slice returning a character code instead of a string. */
-fun is_number_token(text) {
+fun token_isNumber(text) {
     if (is_num(text))
         return true;
 
@@ -323,9 +323,9 @@ fun is_number_token(text) {
    Converts a raw source string into a flat list of tokens.
 
    Token types produced:
-     • "("  ")"  "'"   — punctuation atoms (plain strings)
-     • {kind:"string", value:...} — string literals (map with metadata)
-     • Any other contiguous non-whitespace sequence — identifier or number atom
+     • "("  ")"  "'"   - punctuation atoms (plain strings)
+     • {kind:"string", value:...} - string literals (map with metadata)
+     • Any other contiguous non-whitespace sequence - identifier or number atom
 
    The tokenizer handles:
      • Whitespace as a token delimiter
@@ -401,7 +401,7 @@ fun tokenize(source) {
             tokens.push(ch);
 
         } else {
-            /* Regular identifier/number character — keep accumulating. */
+            /* Regular identifier/number character - keep accumulating. */
             token.push(ch);
         }
 
@@ -437,7 +437,7 @@ fun tokenize(source) {
      • "true" / "false" / "nil" become Pilang booleans / nil.
      • Everything else stays as a string (symbol name). */
 fun parse_atom(token) {
-    /* Already a tagged string literal from the tokenizer — keep it. */
+    /* Already a tagged string literal from the tokenizer - keep it. */
     if (is_map(token)) {
         if ("kind" in token) {
             if (token.kind == "string")
@@ -459,7 +459,7 @@ fun parse_atom(token) {
     if (token == "true")  return true;
     if (token == "false") return false;
     if (token == "nil")   return nil;
-    if (is_number_token(token)) return num(token);
+    if (token_isNumber(token)) return num(token);
 
     /* Symbol: returned as a plain string; lisp_eval() will look it up. */
     return token;
@@ -570,18 +570,18 @@ fun lisp_format(value) {
 
 
 /* -----------------------------------------------------------------------------
-   EVALUATOR — HELPERS
+   EVALUATOR - HELPERS
    ----------------------------------------------------------------------------- */
 
 /* Evaluate a list of forms in order and return the value of the last one.
    This is the semantics of a (begin ...) body with multiple expressions. */
 fun eval_sequence(forms, env) {
-    return eval_sequence_from(forms, 0, env);
+    return eval_sequenceFrom(forms, 0, env);
 }
 
 /* Same as eval_sequence but starts from index `start` instead of 0.
    Used to skip the "begin" (or "lambda") head token when evaluating body forms. */
-fun eval_sequence_from(forms, start, env) {
+fun eval_sequenceFrom(forms, start, env) {
     let result = nil;
     let i = start;
 
@@ -595,7 +595,7 @@ fun eval_sequence_from(forms, start, env) {
 
 /* Evaluate forms[start..] in `env`, collecting the results into a new list.
    Used to evaluate argument expressions before a function call. */
-fun eval_args_from(forms, start, env) {
+fun eval_argsFrom(forms, start, env) {
     let values = [];
     let i = start;
 
@@ -615,7 +615,7 @@ fun eval_args_from(forms, start, env) {
 
 /* Create a builtin (native) procedure descriptor.
    The `fn` parameter is stored for documentation purposes but is not called
-   directly — lisp_apply() uses the name field to dispatch via a big if-chain.
+   directly - lisp_apply() uses the name field to dispatch via a big if-chain.
    This design avoids the need for first-class function values as map fields. */
 fun make_builtin(name, fn) {
     return {kind: "builtin", name: name};
@@ -624,7 +624,7 @@ fun make_builtin(name, fn) {
 /* Create a user-defined lambda (closure).
    `params` is the list of parameter name strings from the lambda form.
    `body`   is the list of body expressions (everything after the param list).
-   `env`    is the defining scope — captured here to form a closure.
+   `env`    is the defining scope - captured here to form a closure.
 
    When called, lisp_apply() creates a new child scope parented to `env`,
    binds each argument, then evaluates the body in that child scope. */
@@ -634,7 +634,7 @@ fun make_lambda(params, body, env) {
 
 
 /* -----------------------------------------------------------------------------
-   EVALUATOR — APPLY
+   EVALUATOR - APPLY
    -----------------------------------------------------------------------------
    lisp_apply() is the function-call handler.  It receives a procedure value
    and a fully-evaluated argument list, and dispatches on the procedure kind.
@@ -651,7 +651,7 @@ fun lisp_apply(proc, call_args) {
     /* --- Built-in procedures --- */
     if (proc.kind == "builtin") {
 
-        /* Arithmetic — variadic, left-fold style. */
+        /* Arithmetic - variadic, left-fold style. */
         if (proc.name == "+") {
             let total = 0;
             let i = 0;
@@ -685,7 +685,7 @@ fun lisp_apply(proc, call_args) {
             return result;
         }
 
-        /* Comparisons — all binary (two operands). */
+        /* Comparisons - all binary (two operands). */
         if (proc.name == "=")  return call_args[0] == call_args[1];
         if (proc.name == "<")  return call_args[0] <  call_args[1];
         if (proc.name == "<=") return call_args[0] <= call_args[1];
@@ -713,7 +713,7 @@ fun lisp_apply(proc, call_args) {
         if (proc.name == "append") return [...call_args[0], ...call_args[1]]; /* concatenate two lists */
         if (proc.name == "len")    return #call_args[0];              /* list length */
 
-        /* Type predicates — each returns a boolean. */
+        /* Type predicates - each returns a boolean. */
         if (proc.name == "null?")   return is_list(call_args[0]) && #call_args[0] == 0;
         if (proc.name == "list?")   return is_list(call_args[0]);
         if (proc.name == "number?") return is_num(call_args[0]);
@@ -747,7 +747,7 @@ fun lisp_apply(proc, call_args) {
 
 
 /* -----------------------------------------------------------------------------
-   EVALUATOR — CORE
+   EVALUATOR - CORE
    -----------------------------------------------------------------------------
    lisp_eval() is the heart of the interpreter.  It takes a single parsed
    expression and an environment, and returns the expression's value.
@@ -758,12 +758,12 @@ fun lisp_apply(proc, call_args) {
      3. Non-list, non-string (number, bool, nil) -> self-evaluating, return as-is
      4. Empty list ()                       -> return []
      5. Special forms (head is a keyword):
-          quote  — return datum unevaluated
-          if     — conditional; evaluate only the chosen branch
-          define — bind a name in the current scope
-          set!   — mutate an existing binding in the nearest enclosing scope
-          lambda — construct a closure
-          begin  — evaluate body forms in sequence, return last
+          quote  - return datum unevaluated
+          if     - conditional; evaluate only the chosen branch
+          define - bind a name in the current scope
+          set!   - mutate an existing binding in the nearest enclosing scope
+          lambda - construct a closure
+          begin  - evaluate body forms in sequence, return last
      6. Function call (anything else)       -> evaluate all sub-expressions,
                                               then call lisp_apply()
    ----------------------------------------------------------------------------- */
@@ -786,7 +786,7 @@ fun lisp_eval(expr, env) {
         return env_get(env, expr);
 
     /* --- Self-evaluating atoms ---
-       Numbers, booleans, nil — evaluate to themselves. */
+       Numbers, booleans, nil - evaluate to themselves. */
     if (!is_list(expr))
         return expr;
 
@@ -825,7 +825,7 @@ fun lisp_eval(expr, env) {
 
     /* (define name value-expr)
        Evaluate value-expr and bind the result to `name` in the current scope.
-       Always creates or overwrites in the innermost frame — does not walk up. */
+       Always creates or overwrites in the innermost frame - does not walk up. */
     if (head == "define")
         return env_set(env, expr[1], lisp_eval(expr[2], env));
 
@@ -846,14 +846,14 @@ fun lisp_eval(expr, env) {
        Evaluate expressions in order; return the value of the last one.
        Starts from index 1 to skip the "begin" keyword at index 0. */
     if (head == "begin")
-        return eval_sequence_from(expr, 1, env);
+        return eval_sequenceFrom(expr, 1, env);
 
     /* ---- Function Call ----
        None of the special-form keywords matched, so treat this as a call:
          expr[0]   -> the operator expression (evaluate to get a procedure)
          expr[1:]  -> argument expressions (evaluate each, collect into a list)
        Then hand off to lisp_apply(). */
-    let call_args = eval_args_from(expr, 1, env);
+    let call_args = eval_argsFrom(expr, 1, env);
     let result = lisp_apply(lisp_eval(head, env), call_args);
     return result;
 }
@@ -868,7 +868,7 @@ fun lisp_eval(expr, env) {
    store a real function reference instead of dispatching by name.
 
    NOTE: These functions reference an implicit `args` variable which does not
-   exist in the outer scope — they would need to be adapted before being called
+   exist in the outer scope - they would need to be adapted before being called
    directly (e.g. wrapped in a closure that receives `args`).
    ----------------------------------------------------------------------------- */
 
@@ -906,7 +906,7 @@ fun builtin_div() {
     return result;
 }
 
-/* Comparison predicates — all binary. */
+/* Comparison predicates - all binary. */
 fun builtin_eq()  { return args[0] == args[1]; }
 fun builtin_lt()  { return args[0] <  args[1]; }
 fun builtin_lte() { return args[0] <= args[1]; }
@@ -936,7 +936,7 @@ fun builtin_symbolp() { return is_str(args[0]); }
    -----------------------------------------------------------------------------
    Populates a fresh global environment with all built-in procedures.
    The second argument to make_builtin() is the corresponding stub function
-   above — stored for reference, not currently invoked by lisp_apply().
+   above - stored for reference, not currently invoked by lisp_apply().
    ----------------------------------------------------------------------------- */
 
 fun standard_env() {
@@ -1067,7 +1067,7 @@ fun repl_prompt(buffer) {
     return format("{0:fg:cyan bold}", "lisp> ");
 }
 
-fun repl_print_result(result) {
+fun repl_print(result) {
     printf("{0:fg:green bold} {1}\n", "=>", lisp_format(result));
 }
 
@@ -1091,7 +1091,7 @@ fun repl(env) {
     while (running) {
         let line = input(repl_prompt(buffer));
 
-        /* Exit commands — only valid when starting a fresh expression. */
+        /* Exit commands - only valid when starting a fresh expression. */
         if (#buffer == 0 && (line == ":quit" || line == "quit" || line == "exit"))
             running = false;
 
@@ -1114,7 +1114,7 @@ fun repl(env) {
                 /* Print the result unless it's nil (Scheme convention:
                    side-effectful forms like define print nothing). */
                 if (result != nil)
-                    repl_print_result(result);
+                    repl_print(result);
 
                 buffer = "";  /* reset for the next expression */
             }

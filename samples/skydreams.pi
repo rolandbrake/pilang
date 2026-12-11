@@ -1,0 +1,303 @@
+// Skydreams: an endless 3D sky road for PiLang.
+// Steer with A/D or Left/Right. Hold Space, W, Up, or the mouse button to jump.
+// Press R, or click after falling, to restart.
+
+import draw
+import math.{cos, floor}
+import time.{clock}
+
+WIDTH = 1000
+HEIGHT = 700
+CAMERA_DISTANCE = 3
+FOCAL_LENGTH = .72
+TRACK_COLUMNS = 7
+VISIBLE_ROWS = 40
+
+canvas = draw.canvas(WIDTH, HEIGHT, "Skydreams")
+
+x = 0
+y = 0
+z = 0
+
+velocity_y = 0
+
+track_gap = 0
+track_start = 3
+track_width = 3
+track_rows = []
+
+score = 0
+best_score = 0
+
+game_over = false
+
+restart_was_down = false
+mouse_was_down = false
+
+last_frame = clock()
+
+fun project(world_x, world_y, depth) {
+    let curve = (depth - CAMERA_DISTANCE) * (depth - CAMERA_DISTANCE) / 50 * cos((z + depth) / 49)
+    return {
+        x: WIDTH / 2 + (world_x - x + curve) * HEIGHT * FOCAL_LENGTH / depth,
+        y: HEIGHT / 2 - (world_y - 2 + depth * depth / 50) * HEIGHT * FOCAL_LENGTH / depth,
+        scale: HEIGHT * FOCAL_LENGTH / depth
+    }
+}
+
+fun reset_game() {
+    x = 0
+    y = 0
+    z = 0
+    velocity_y = 0
+    track_gap = 0
+    track_start = 3
+    track_width = 3
+    track_rows = []
+    score = 0
+    game_over = false
+}
+
+fun add_rows_through(last_row) {
+    while #track_rows <= last_row {
+        let row_index = #track_rows
+        if track_gap < -8 && rand() < min(.2, row_index / 10000) {
+            track_gap = 2 + min(4, floor(row_index / 400))
+        }
+        if rand() < .1 {
+            track_width = 2 + floor(rand() * 3)
+            track_start = max(0, min(7 - track_width, track_start - 2 + floor(rand() * 5)))
+        }
+        track_gap -= 1
+
+        let row = []
+        let column = 0
+        while column < TRACK_COLUMNS {
+            let solid = row_index < 35
+                || rand() > .9
+                || (track_gap < 0 && column >= track_start && column < track_start + track_width && rand() > min(.2, z / 10000))
+            row.append(solid)
+            column += 1
+        }
+        track_rows.append(row)
+    }
+}
+
+fun solid_tile(row, column) {
+    if column < 0 {
+        return false
+    }
+    if column >= TRACK_COLUMNS {
+        return false
+    }
+    return track_rows[row][column]
+}
+
+fun tile_color(row, column, bright) {
+    // Each 96-row stage is a two-colour checkerboard, like the JS original.
+    let top_pairs = [
+        [0xA8F05C, 0x4AB758],
+        [0x72E6FF, 0x3389D6],
+        [0xED9BFF, 0xA74BC9],
+        [0xFFD05A, 0xE76F51]
+    ]
+    let side_pairs = [
+        [0x356B32, 0x1D492D],
+        [0x24537B, 0x17395F],
+        [0x5E2C76, 0x3D1B55],
+        [0x7A3D22, 0x552819]
+    ]
+    let stage = floor(row / 96) % #top_pairs
+    let checker = (row + column) % 2
+    if bright {
+        return top_pairs[stage][checker]
+    }
+    return side_pairs[stage][checker]
+}
+
+fun draw_background() {
+    let bands = [
+        0x6FD7E8, 0x65C9E2, 0x5BB9DA, 0x4BA9D2, 0x3E9ACA,
+        0x3289C1, 0x2977B5, 0x2365A7, 0x1D5497, 0x184486
+    ]
+    let i = 0
+    while i < #bands {
+        draw.rect(canvas, 0, i * HEIGHT / #bands, WIDTH, HEIGHT / #bands + 1, bands[i], true)
+        i += 1
+    }
+
+    i = 0
+    while i < 130 {
+        let star_x = (i * i * 37 + floor(z * 19)) % WIDTH
+        let star_y = (i * i * i * 7) % (HEIGHT * 3 / 5)
+        let size = 1 + i % 3
+        draw.rect(canvas, star_x, star_y, size, size, draw.COLOR_WHITE, true)
+        i += 1
+    }
+}
+
+fun draw_track() {
+    let nearest = floor(z)
+    let farthest = nearest + VISIBLE_ROWS
+    add_rows_through(farthest + 1)
+
+    // Paint all hanging faces first. The road tops below are a separate pass,
+    // which keeps another tile's trail from shading a checkerboard surface.
+    let row = farthest
+    while row > nearest {
+        let depth = row - z
+        let column = TRACK_COLUMNS - 1
+        while column >= 0 {
+            if track_rows[row][column] {
+                let a = project(column - 3.5, 0, depth)
+                let b = project(column - 2.5, 0, depth)
+                let e = project(column - 3.5, 0, depth + 1)
+                let f = project(column - 2.5, 0, depth + 1)
+
+                // The two vertical faces are the long tile trails from the JS game.
+                let column_height = (VISIBLE_ROWS - depth) * HEIGHT / 30
+                draw.rect(canvas, e.x, e.y, f.x - e.x, column_height,
+                          tile_color(row, column, false), true)
+                draw.rect(canvas, a.x, a.y, b.x - a.x, column_height,
+                          tile_color(row, column, false), true)
+            }
+            column -= 1
+        }
+        row -= 1
+    }
+
+    // Draw the flat tops last, so each checkerboard tile is always clean.
+    row = farthest
+    while row > nearest {
+        let depth = row - z
+        let column = TRACK_COLUMNS - 1
+        while column >= 0 {
+            if track_rows[row][column] {
+                let a = project(column - 3.5, 0, depth)
+                let b = project(column - 2.5, 0, depth)
+                let e = project(column - 3.5, 0, depth + 1)
+                let f = project(column - 2.5, 0, depth + 1)
+
+                draw.polygon(canvas, [[a.x, a.y], [b.x, b.y], [f.x, f.y], [e.x, e.y]],
+                             tile_color(row, column, true), true)
+                draw.line(canvas, a.x, a.y, b.x, b.y, 0xF7FAFF)
+                draw.line(canvas, a.x, a.y, e.x, e.y, 0x273047)
+            }
+            column -= 1
+        }
+        row -= 1
+    }
+}
+
+fun draw_player() {
+    let player_row = floor(z + CAMERA_DISTANCE)
+    let player_column = round(x + 3)
+
+    if y >= 0 && solid_tile(player_row, player_column) {
+        let shadow = project(x, 0, CAMERA_DISTANCE)
+        draw.alpha(canvas, .35)
+        draw.circle(canvas, shadow.x, shadow.y, shadow.scale / 8, 0x101018, true)
+        draw.alpha(canvas, 1)
+    }
+
+    // The centre is one radius above the road.
+    let p = project(x, y + .27, CAMERA_DISTANCE)
+    let radius = p.scale / 3.8
+
+    draw.circle(canvas, p.x, p.y, radius, 0x8C102C, true)
+    draw.circle(canvas, p.x - radius / 10, p.y - radius / 10, radius * .88, draw.COLOR_RED, true)
+    draw.circle(canvas, p.x - radius / 3, p.y - radius / 3, radius / 6, draw.COLOR_WHITE, true)
+}
+
+fun update(canvas, dt) {
+    let mouse = draw.mouse(canvas)
+    let restart_down = draw.key(canvas, draw.KEY_R)
+    let restart_pressed = (restart_down && !restart_was_down)
+        || (mouse.left && !mouse_was_down && game_over)
+    restart_was_down = restart_down
+    mouse_was_down = mouse.left
+
+    if restart_pressed {
+        reset_game()
+        return
+    }
+    if game_over {
+        return
+    }
+
+    let left = draw.key(canvas, draw.KEY_LEFT) || draw.key(canvas, draw.KEY_A)
+    let right = draw.key(canvas, draw.KEY_RIGHT) || draw.key(canvas, draw.KEY_D)
+    let jump = mouse.left
+        || draw.key(canvas, draw.KEY_SPACE)
+        || draw.key(canvas, draw.KEY_UP)
+        || draw.key(canvas, draw.KEY_W)
+
+    if left {
+        x -= 5 * dt
+    }
+    if right {
+        x += 5 * dt
+    }
+    if !left && !right && mouse.x >= 0 {
+        x += (mouse.x / WIDTH - .5) * 3 * dt
+    }
+
+    velocity_y -= 15 * dt
+    y += velocity_y * dt
+    z += min(.5, .2 + z / 5000) * dt * 60
+    score = floor(z)
+    if score > best_score {
+        best_score = score
+    }
+
+    add_rows_through(floor(z + CAMERA_DISTANCE) + 1)
+    let landing_row = floor(z + CAMERA_DISTANCE)
+    let landing_column = round(x + 3)
+    if y < 0 && y > -.35 && solid_tile(landing_row, landing_column) {
+        y = 0
+        if jump {
+            velocity_y = 6.4
+        } else {
+            velocity_y = 0
+        }
+    }
+    if y < -4 {
+        game_over = true
+    }
+}
+
+fun render(canvas) {
+    let now = clock()
+    let dt = now - last_frame
+    last_frame = now
+    if dt > .05 {
+        dt = .05
+    }
+    if dt < 0 {
+        dt = 0
+    }
+
+    update(canvas, dt)
+    draw_background()
+    draw_track()
+    draw_player()
+
+    draw.text(canvas, 18, 18, "SCORE " + score + "   BEST " + best_score,
+              {color: draw.COLOR_WHITE, size: 20, bold: true})
+    draw.text(canvas, 18, 48, "A/D or arrows to steer - hold Space / mouse to jump",
+              {color: 0xE5F4FF, size: 14})
+
+    if game_over {
+        canvas.alpha(.7)
+              .rect(0, HEIGHT / 2 - 55, WIDTH, 110, 0x101018, true)
+              .alpha(1)
+              
+        draw.text(canvas, WIDTH / 2 - 155, HEIGHT / 2 - 16, "YOU FELL THROUGH THE SKY",
+                  {color: 0xFFB4DC, size: 21, bold: true})
+        draw.text(canvas, WIDTH / 2 - 120, HEIGHT / 2 + 18, "Click or press R to restart",
+                  {color: draw.COLOR_WHITE, size: 16})
+    }
+}
+
+canvas.animate(render)
+      .run()

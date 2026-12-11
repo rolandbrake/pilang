@@ -136,57 +136,42 @@ fun play() {
     io.clear()
     io.cursor(false)
 
-    let board = make_board()
-
-    let snake = make_snake()
-
-    let food = spawn_food(snake)
-
-    let direction = "right"
-
-    let score = 0
-
-    let running = true
-
-    let delay = 150
-
-    let last_move = time()
+    let board = make_board(),
+        snake = make_snake(),
+        food = spawn_food(snake),
+        direction = "right",
+        score = 0,
+        running = true,
+        delay = 150,
+        last_move = time()
 
     while (running) {
 
         render(board,snake,food,score)
-
         let key = io.key(25)
 
         if (key != nil) {
-
             key = lower(key)
-
             if (key == "q")
                 running = false
-
+            //TODO: if after non-blocked elif will not work!
             elif (key == "a" || key == "left") {
-
                 if (direction != "right")
                     direction = "left"
-
-            } elif (key == "d" || key == "right") {
-
+            }
+            elif (key == "d" || key == "right") {
                 if (direction != "left")
                     direction = "right"
-
-            } elif (key == "w" || key == "up") {
-
+            }
+            elif (key == "w" || key == "up") {
                 if (direction != "down")
                     direction = "up"
-
-            } elif (key == "s" || key == "down") {
-
+            }
+            elif (key == "s" || key == "down") {
                 if (direction != "up")
                     direction = "down"
-
             }
-
+            
         }
 
         if (time() - last_move >= delay) {
@@ -217,7 +202,6 @@ fun play() {
                 break
 
             let grow = false
-
             if (nx == food[0] && ny == food[1]) {
 
                 grow = true

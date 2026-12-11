@@ -10,34 +10,36 @@ const STAR = "*"
 const HIGHLIGHT = "#"
 const MAX_BRIGHTNESS = 11
 const COLORS = ["blue", "cyan", "green", "yellow", "red", "magenta", "white"]
-let PIXELS = []
+
+
+PIXELS = []
 
 for shade in 0..(MAX_BRIGHTNESS + 1) {
-    let color = COLORS[math.floor(shade * (#COLORS - 1) / MAX_BRIGHTNESS)]
-    let pixel = shade == MAX_BRIGHTNESS ? HIGHLIGHT : (shade >= 9 ? STAR : DOT)
+    let color = COLORS[math.floor(shade * (#COLORS - 1) / MAX_BRIGHTNESS)],
+        pixel = shade == MAX_BRIGHTNESS ? HIGHLIGHT : (shade >= 9 ? STAR : DOT)
     PIXELS.push(format("{0:fg:" + color + "}", pixel))
 }
 
 fun render(a, b) {
-    let pixels = [" "] * (WIDTH * HEIGHT)
-    let depth = [0] * (WIDTH * HEIGHT)
-    let sin_a = math.sin(a)
-    let cos_a = math.cos(a)
-    let sin_b = math.sin(b)
-    let cos_b = math.cos(b)
+    let pixels = [" "] * (WIDTH * HEIGHT),
+        depth = [0] * (WIDTH * HEIGHT),
+        sin_a = math.sin(a),
+        cos_a = math.cos(a),
+        sin_b = math.sin(b),
+        cos_b = math.cos(b)
 
     // theta: angle around the tube's cross-section
     let theta = 0
     while theta < math.TAU {
-        let sin_theta = math.sin(theta)
-        let cos_theta = math.cos(theta)
-        let circle_x = cos_theta + 2      // tube radius 1, centered 2 from the axis
+        let sin_theta = math.sin(theta),
+            cos_theta = math.cos(theta),
+            circle_x = cos_theta + 2      // tube radius 1, centered 2 from the axis
 
         // phi: angle sweeping the circle around the donut's axis
         let phi = 0
         while phi < math.TAU {
-            let sin_phi = math.sin(phi)
-            let cos_phi = math.cos(phi)
+            let sin_phi = math.sin(phi),
+                cos_phi = math.cos(phi)
 
             let reciprocal_depth = 1 / (sin_phi * circle_x * sin_a + sin_theta * cos_a + 5)
             let t = sin_phi * circle_x * cos_a - sin_theta * sin_a
@@ -75,9 +77,9 @@ fun render(a, b) {
     }
 }
 
-let a = 0
-let b = 0
-let escape = char(27)
+a = 0
+b = 0
+escape = char(27)
 
 print(escape + "[2J")
 while true {

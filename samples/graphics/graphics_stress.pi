@@ -28,14 +28,14 @@ fun line(canvas, a, b) {
 }
 
 fun cube(canvas, x, y, z, c, s) {
-    let p0 = project(x - .45, y - .45, z - .45, c, s)
-    let p1 = project(x + .45, y - .45, z - .45, c, s)
-    let p2 = project(x + .45, y + .45, z - .45, c, s)
-    let p3 = project(x - .45, y + .45, z - .45, c, s)
-    let p4 = project(x - .45, y - .45, z + .45, c, s)
-    let p5 = project(x + .45, y - .45, z + .45, c, s)
-    let p6 = project(x + .45, y + .45, z + .45, c, s)
-    let p7 = project(x - .45, y + .45, z + .45, c, s)
+    let p0 = project(x - .45, y - .45, z - .45, c, s),
+        p1 = project(x + .45, y - .45, z - .45, c, s),
+        p2 = project(x + .45, y + .45, z - .45, c, s),
+        p3 = project(x - .45, y + .45, z - .45, c, s),
+        p4 = project(x - .45, y - .45, z + .45, c, s),
+        p5 = project(x + .45, y - .45, z + .45, c, s),
+        p6 = project(x + .45, y + .45, z + .45, c, s),
+        p7 = project(x - .45, y + .45, z + .45, c, s)
 
     line(canvas, p0, p1); line(canvas, p1, p2); line(canvas, p2, p3); line(canvas, p3, p0)
     line(canvas, p4, p5); line(canvas, p5, p6); line(canvas, p6, p7); line(canvas, p7, p4)
@@ -62,11 +62,12 @@ fun render(canvas) {
     let s = sin(angle)
 
     for i in 0..cube_count {
-        let column = i % COLUMNS
-        let row = (i - column) / COLUMNS
-        let x = (column - (COLUMNS - 1) / 2) * 1.25
-        let y = (row - 3) * 1.25
-        let z = sin(i * .8 + angle * 2) * 2
+        let column = i % COLUMNS,
+            row    = (i - column) / COLUMNS,
+            x      = (column - (COLUMNS - 1) / 2) * 1.25,
+            y      = (row - 3) * 1.25,
+            z      = sin(i * .8 + angle * 2) * 2
+            
         cube(canvas, x, y, z, c, s)
     }
 

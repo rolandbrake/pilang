@@ -156,11 +156,11 @@ EM_JS(int, _web_mouse_left, (), {
 
 // Browser window position on the screen (used by draw.window_pos()).
 EM_JS(int, _web_window_x, (), {
-    return (window.screenX != = undefined ? window.screenX : window.screenLeft) | 0;
+    return (window.screenX !== undefined ? window.screenX : window.screenLeft) | 0;
 });
 
 EM_JS(int, _web_window_y, (), {
-    return (window.screenY != = undefined ? window.screenY : window.screenTop) | 0;
+    return (window.screenY !== undefined ? window.screenY : window.screenTop) | 0;
 });
 
 EM_JS(int, _web_key_down, (int key), {

@@ -1,8 +1,17 @@
-// Sample data: x and y values
-x = [3, 11, 18, 25, 31, 39, 46, 52, 58, 63, 68, 73, 78, 83, 89, 95, 102, 111, 119, 126]
-y = [5, 17, 24, 29, 37, 41, 49, 54, 60, 66, 71, 76, 81, 86, 92, 97, 104, 112, 121, 127]
+import draw
+import plot
+import random
 
-
+// Generate reproducible data with a linear trend and some noise.
+random.seed(42)
+x = []
+y = []
+x_value = -30
+for i in 0..50 {
+    x += x_value
+    y += 1.8 * x_value + 15 + random.normal(0, 15)
+    x_value += random.randint(2, 6)
+}
 
 // Compute means
 n = #x
@@ -30,19 +39,21 @@ b = mean_y - m * mean_x
 // Function to predict y from x using the regression line
 predict = (x) -> m * x + b
 
-
-// Plot regression line in color 8 (light blue)
-for i in 0..128 {
-    yi = predict(i)
-}
-
-// Plot data points as white (6)
-for i in 0..n {    
-    px = x[i]
-    py = 128 - y[i]  // Flip y for screen coordinates    
-}
-
 // Optionally print slope and intercept
 println("m =", m)
 println("b =", b)
+
+ctx = draw.canvas(600, 600, "Linear Regression")
+chart = plot.chart(ctx)
+
+chart.line([x[0], x[n - 1]], predict, 0xdc2626)
+     .scatter(x, y, 0x2563eb)
+     .title("Linear Regression")
+     .xlabel("x")
+     .ylabel("y")
+     .legend(["Regression line", "Data"])
+     .grid(true)
+     .show()
+
+draw.run(ctx)
 

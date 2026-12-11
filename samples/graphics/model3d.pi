@@ -1,8 +1,8 @@
 import draw
 import math.{sin, cos, PI}
 
-WIDTH = 600
-HEIGHT = 600
+const WIDTH = 600
+const HEIGHT = 600
 ctx = draw.canvas(WIDTH, HEIGHT, "Rotating Wireframe")
 
 // Model taken from https://github.com/Max-Kawula/penger-obj
@@ -984,8 +984,8 @@ edge_seen = {}
 // Generate unique edges from faces
 for (f in fs) {
     for (i in 0..#f) {
-        let a = f[i]
-        let b = f[(i + 1) % #f]
+        let a = f[i],
+            b = f[(i + 1) % #f]
 
         if (a > b) {
             let t = a
@@ -1009,14 +1009,14 @@ fun render(canvas) {
     // Update rotation angle
     angle += SPIN_SPEED * dt
 
-    let cosa   = cos(angle)
-    let sina   = sin(angle)
-    let sverts = []
+    let cosa   = cos(angle),
+        sina   = sin(angle),
+        sverts = []
 
     // Rotate and project vertices
     for (v in vs) {
-        let rx = v.x * cosa - v.z * sina
-        let rz = v.x * sina + v.z * cosa + dz
+        let rx = v.x * cosa - v.z * sina,
+            rz = v.x * sina + v.z * cosa + dz
 
         let p = proj(rx, v.y, rz)
         push(sverts, cord(p))
@@ -1024,8 +1024,8 @@ fun render(canvas) {
 
     // Draw wireframe edges
     for (e in edges) {
-        let p1 = sverts[e[0]]
-        let p2 = sverts[e[1]]
+        let p1 = sverts[e[0]],
+            p2 = sverts[e[1]]
 
         draw.line(
             canvas,
@@ -1037,5 +1037,5 @@ fun render(canvas) {
 }
 
 // Start animation
-draw.animate(ctx, render)
-draw.run(ctx)
+ctx.animate(render)
+   .run()

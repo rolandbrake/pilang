@@ -269,6 +269,7 @@ typedef enum
     TN_FLOAT64,
     TN_INT32,
     TN_INT64,
+    TN_BOOL,
 } TensorType;
 
 typedef struct
