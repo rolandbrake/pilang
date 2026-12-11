@@ -17,9 +17,9 @@ let c = ones([2, 2]) * 3;
 assert(c[1, 1] == 3, "tensor constructors should create tensors");
 
 let polynomial = 3 * from([1, 2, 3, 4, 5]) ** 2 - 4 * from([1, 2, 3, 4, 5]) + 5;
-assert(polynomial[0][0] == 4, "tensor scalar power should work");
-assert(polynomial[1][0] == 9, "tensor scalar power should broadcast");
-assert(polynomial[4][0] == 60, "tensor arithmetic should compose with power");
+assert(polynomial[0] == 4, "tensor scalar power should work");
+assert(polynomial[1] == 9, "tensor scalar power should broadcast");
+assert(polynomial[4] == 60, "tensor arithmetic should compose with power");
 
 let mapped = [3 * x ** 2 - 4 * x + 5 : x in from([1, 2, 3, 4, 5])];
 assert(mapped == [4, 9, 20, 37, 60], "1d tensor comprehensions should yield scalar elements");
@@ -34,11 +34,19 @@ assert(shape(zeros(tuple(1, 3))) == tuple(1, 3), "tensor constructors should acc
 
 let samples = linspace(0, 1, 5);
 assert(shape(samples) == tuple(5), "tensor.linspace should create a 1d tensor");
-assert(samples[2][0] == 0.5, "tensor.linspace should include both endpoints");
+assert(samples[2] == 0.5, "tensor.linspace should include both endpoints");
 
 let sequence = range(1, 6, 2);
 assert(shape(sequence) == tuple(3), "tensor.range should create a 1d tensor");
-assert(sequence[2][0] == 5, "tensor.range should exclude the stop value");
+assert(sequence[2] == 5, "tensor.range should exclude the stop value");
 
 let reverse = range(3, -1, -1);
-assert(reverse[0][0] == 3, "tensor.range should support negative steps");
+assert(reverse[0] == 3, "tensor.range should support negative steps");
+
+let t = range(0, 24).reshape([2, 3, 4]);
+assert(type(t[0]) == "tensor", "single-axis tensor indexing should return a tensor");
+assert(type(t[0][0]) == "tensor", "chained tensor indexing should return a tensor");
+assert(type(t[0, 0]) == "tensor", "multi-axis tensor indexing should return a tensor");
+assert(str(t[0][0]) == str(t[0, 0]), "chained and multi-axis indexing should match");
+assert(type(t[0, 0, 0]) == "tensor", "scalar tensor indexing should return a rank-0 tensor");
+assert(t[0, 0, 0] == 0, "rank-0 tensor indexing should compare with numbers");

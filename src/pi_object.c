@@ -126,8 +126,15 @@ static Object *_new_tensorWithInit(int ndim, int *shape, TensorType type, bool z
     tensor->ndim = ndim;
     tensor->size = 1;
     tensor->current = 0;
-    tensor->shape = malloc(sizeof(int) * (size_t)ndim);
-    tensor->strides = malloc(sizeof(int) * (size_t)ndim);
+    tensor->base = NULL;
+    tensor->offset = 0;
+    tensor->is_dense = 1;
+    tensor->is_view = 0;
+
+    size_t shape_count = ndim > 0 ? (size_t)ndim : 1;
+    
+    tensor->shape   = malloc(sizeof(int) * shape_count);
+    tensor->strides = malloc(sizeof(int) * shape_count);
     if (!tensor->shape || !tensor->strides)
         error("[new_tensor] Memory allocation failed.");
 

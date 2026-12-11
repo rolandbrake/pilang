@@ -1617,6 +1617,36 @@ static int _tensor_projectOffset(PiTensor *tensor, int result_ndim, int *result_
     return offset;
 }
 
+static Value _tensor_scalarValue(VM *vm, PiTensor *tensor, int *indices)
+{
+    PiTensor *result = (PiTensor *)add_obj(vm, new_tensor(0, NULL, tensor->type));
+    tensor_setFlat(result, 0, tensor_get(tensor, indices));
+    return NEW_OBJ(result);
+}
+
+static PiTensor *_tensor_indexFirstDimension(VM *vm, PiTensor *tensor, int index)
+{
+    int out_ndim = tensor->ndim - 1;
+    int out_shape[MAX_TENSOR_DIMS];
+    int source_indices[MAX_TENSOR_DIMS] = {0};
+    for (int i = 0; i < out_ndim; i++)
+        out_shape[i] = tensor->shape[i + 1];
+
+    PiTensor *result = (PiTensor *)add_obj(vm, new_tensor(out_ndim, out_shape, tensor->type));
+    source_indices[0] = index;
+    for (int flat = 0; flat < result->size; flat++)
+    {
+        int remainder = flat;
+        for (int dim = out_ndim - 1; dim >= 0; dim--)
+        {
+            source_indices[dim + 1] = remainder % result->shape[dim];
+            remainder /= result->shape[dim];
+        }
+        tensor_setFlat(result, flat, tensor_get(tensor, source_indices));
+    }
+    return result;
+}
+
 static Value _tensor_broadcastBinary(VM *vm, PiTensor *left, PiTensor *right, int op)
 {
     int shape[16];
@@ -2091,10 +2121,16 @@ OP_COMPARE:
         right = POP();
         left = POP();
 
-        if (op <= 5 && is_numeric(left) && is_numeric(right))
+        bool left_tensor  = IS_TENSOR(left)  && AS_TENSOR(left)->ndim  == 0;
+        bool right_tensor = IS_TENSOR(right) && AS_TENSOR(right)->ndim == 0;
+        
+        if (op <= 5 &&
+            (is_numeric(left)  || left_tensor ) &&
+            (is_numeric(right) || right_tensor))
         {
-            double l = as_number(left);
-            double r = as_number(right);
+            double l = left_tensor  ? tensor_getFlat(AS_TENSOR(left) , 0) : as_number(left);
+            double r = right_tensor ? tensor_getFlat(AS_TENSOR(right), 0) : as_number(right);
+
             bool result = FALSE;
             switch (op)
             {
@@ -3896,7 +3932,7 @@ OP_GET_MEMBER:
         }
 
         if (IS_SLICE(index) &&
-            (OBJ_TYPE(container) == OBJ_LIST ||
+            (OBJ_TYPE(container) == OBJ_LIST  ||
              OBJ_TYPE(container) == OBJ_TUPLE ||
              OBJ_TYPE(container) == OBJ_STRING))
         {
@@ -3945,7 +3981,7 @@ OP_GET_MEMBER:
             if (tensor->ndim == 0)
                 vm_error(vm, "Cannot index a scalar tensor.");
             int row = get_index(as_number(index), tensor->shape[0]);
-            vm->stack[vm->sp - 1] = NEW_OBJ(add_obj(vm, tensor_rowAsList(tensor, row)));
+            vm->stack[vm->sp - 1] = NEW_OBJ(_tensor_indexFirstDimension(vm, tensor, row));
             break;
         }
         case OBJ_LIST:
@@ -4083,7 +4119,7 @@ OP_TENSOR_GET:
             int coords[MAX_TENSOR_DIMS];
             for (int i = 0; i < tensor->ndim; i++)
                 coords[i] = specs[i].start;
-            _push_stack(vm, NEW_NUM(tensor_get(tensor, coords)));
+            _push_stack(vm, _tensor_scalarValue(vm, tensor, coords));
             VM_DISPATCH_SAFE();
         }
 
@@ -4104,7 +4140,7 @@ OP_TENSOR_GET:
             int coords[MAX_TENSOR_DIMS];
             for (int i = 0; i < tensor->ndim; i++)
                 coords[i] = specs[i].start;
-            _push_stack(vm, NEW_NUM(tensor_get(tensor, coords)));
+            _push_stack(vm, _tensor_scalarValue(vm, tensor, coords));
             VM_DISPATCH_SAFE();
         }
 
