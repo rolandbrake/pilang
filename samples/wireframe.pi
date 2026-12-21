@@ -1,13 +1,13 @@
 import draw
 import plot3d
-import tensor
+import tensor:t
 import math.{sin, sqrt}
 
 let ctx = draw.canvas(560, 560, "Sombrero Wireframe")
 let chart = plot3d.chart(ctx)
 
 let size = 40
-let z = tensor.zeros([size, size])
+let z = t.zeros([size, size])
 
 for r in 0..size {
     for c in 0..size {

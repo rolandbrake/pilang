@@ -1,21 +1,18 @@
 import draw
 import image
 import plot
-import tensor
 import math.{sin, cos}
 
-let ctx = draw.canvas(500, 500, "PiLang - imshow demo")
+ctx = draw.canvas(500, 500, "PiLang - imshow demo")
+chart = plot.chart(ctx)
 
-let chart = plot.chart(ctx)
-plot.title(chart, "Loaded image")
-plot.xlabel(chart, "x pixel")
-plot.ylabel(chart, "y pixel")
+img = image.load("../resources/baboon.bmp")
+gray = image.color.rgb2gray(img)
 
-let img = image.load("../resources/baboon.bmp")
-
-let gray = image.color.rgb2gray(img)
-plot.imshow(chart, gray)
-
-
-plot.show(chart)
+chart.title("Loaded image")
+     .xlabel("x pixel")
+     .ylabel("y pixel")
+     .imshow(gray)
+     .show()
+     
 draw.run(ctx)

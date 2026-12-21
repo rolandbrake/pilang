@@ -2,6 +2,7 @@
 #include <limits.h>
 #include <math.h>
 #include <stdarg.h>
+#include <stdint.h>
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -91,6 +92,40 @@ static void _write_stdoutChar(char ch)
 {
     char text[2] = {ch, '\0'};
     _write_stdoutText(text);
+}
+
+static char *_indentAfterNewlines(const char *text, size_t indent,
+                                  size_t *final_column)
+{
+    size_t length = strlen(text);
+    size_t line_count = 0;
+    for (size_t i = 0; i < length; i++)
+        line_count += text[i] == '\n';
+
+    if (line_count && indent > (SIZE_MAX - length - 1) / line_count)
+        error("[io] Tensor display is too large.");
+
+    size_t output_length = length + line_count * indent;
+    char *result = malloc(output_length + 1);
+    if (!result)
+        error("[io] Memory allocation failed.");
+
+    size_t offset = 0;
+    *final_column = indent;
+    for (size_t i = 0; i < length; i++)
+    {
+        result[offset++] = text[i];
+        if (text[i] == '\n')
+        {
+            memset(result + offset, ' ', indent);
+            offset += indent;
+            *final_column = indent;
+        }
+        else
+            (*final_column)++;
+    }
+    result[offset] = '\0';
+    return result;
 }
 
 static bool _stdin_isInteractive(void)
@@ -1136,15 +1171,30 @@ static void _format_text(VM *vm, int argc, Value *argv, char *out)
 
 Value pi_print(VM *vm, int argc, Value *argv)
 {
-    char *text;
+    size_t column = 0;
     for (int i = 0; i < argc; i++)
     {
         if (i > 0)
+        {
             putchar(' ');
+            column++;
+        }
 
-        text = pi_displayString(vm, argv[i]);
-
-        _write_stdoutText(text);
+        char *text = pi_displayString(vm, argv[i]);
+        if (IS_TENSOR(argv[i]))
+        {
+            size_t final_column;
+            char *indented = _indentAfterNewlines(text, column, &final_column);
+            _write_stdoutText(indented);
+            column = final_column;
+            free(indented);
+        }
+        else
+        {
+            _write_stdoutText(text);
+            for (const char *ch = text; *ch; ch++)
+                column = *ch == '\n' ? 0 : column + 1;
+        }
         free(text);
     }
 

@@ -1,6 +1,6 @@
-import tensor.{zeros, ones, from, shape, ndim, size, reshape, is_tensor, linspace, range};
+import tensor.{zeros, ones, tensor, shape, ndim, size, reshape, is_tensor, linspace, arange};
 
-let a = zeros([2, 2]);
+a = zeros([2, 2]);
 assert(type(a) == "tensor", "matrix-shaped literals should parse as tensors");
 assert(is_tensor(a), "tensor predicate should recognize literals");
 assert(shape(a) == tuple(2, 2), "tensor literal shape should be inferred");
@@ -9,44 +9,127 @@ assert(a[1, 0] == 0, "tensor 2d indexing should work");
 a[0, 1] = 9;
 assert(a[0, 1] == 9, "tensor 2d assignment should work");
 
-let b = a + 1;
+b = a + 1;
 assert(b[0, 0] == 1, "tensor scalar addition should work");
 assert(b[0, 1] == 10, "tensor scalar addition should preserve assignment");
 
-let c = ones([2, 2]) * 3;
+c = ones([2, 2]) * 3;
 assert(c[1, 1] == 3, "tensor constructors should create tensors");
 
-let polynomial = 3 * from([1, 2, 3, 4, 5]) ** 2 - 4 * from([1, 2, 3, 4, 5]) + 5;
+polynomial = 3 * tensor([1, 2, 3, 4, 5]) ** 2 - 4 * tensor([1, 2, 3, 4, 5]) + 5;
 assert(polynomial[0] == 4, "tensor scalar power should work");
 assert(polynomial[1] == 9, "tensor scalar power should broadcast");
 assert(polynomial[4] == 60, "tensor arithmetic should compose with power");
 
-let mapped = [3 * x ** 2 - 4 * x + 5 : x in from([1, 2, 3, 4, 5])];
-assert(mapped == [4, 9, 20, 37, 60], "1d tensor comprehensions should yield scalar elements");
+mapped = [3 * x ** 2 - 4 * x + 5 : x in tensor([1, 2, 3, 4, 5])];
+assert(is_tensor(mapped[0]) && ndim(mapped[0]) == 0,
+       "1d tensor comprehensions should yield rank-0 tensor values");
+assert(mapped[0] == 4 && mapped[1] == 9 && mapped[2] == 20 &&
+       mapped[3] == 37 && mapped[4] == 60,
+       "rank-0 tensor values should preserve scalar arithmetic");
 
-let d = from([[[1, 2], [3, 4]], [[5, 6], [7, 8]]]);
-assert(ndim(d) == 3, "tensor.from should support rank 3");
+d = tensor([[[1, 2], [3, 4]], [[5, 6], [7, 8]]]);
+assert(ndim(d) == 3, "tensor.tensor should support rank 3");
 assert(size(d) == 8, "tensor size should count flat elements");
 assert(shape(reshape(d, tuple(4, 2))) == tuple(4, 2), "tensor reshape should preserve data size");
 
 assert(shape(a) == tuple(2, 2), "tensor views should accept rank-2 tensors");
 assert(shape(zeros(tuple(1, 3))) == tuple(1, 3), "tensor constructors should accept tuple shapes");
 
-let samples = linspace(0, 1, 5);
+samples = linspace(0, 1, 5);
 assert(shape(samples) == tuple(5), "tensor.linspace should create a 1d tensor");
 assert(samples[2] == 0.5, "tensor.linspace should include both endpoints");
 
-let sequence = range(1, 6, 2);
-assert(shape(sequence) == tuple(3), "tensor.range should create a 1d tensor");
-assert(sequence[2] == 5, "tensor.range should exclude the stop value");
+sequence = arange(1, 6, 2);
+assert(shape(sequence) == tuple(3), "tensor.arange should create a 1d tensor");
+assert(sequence[2] == 5, "tensor.arange should exclude the stop value");
 
-let reverse = range(3, -1, -1);
-assert(reverse[0] == 3, "tensor.range should support negative steps");
+reverse = arange(3, -1, -1);
+assert(reverse[0] == 3, "tensor.arange should support negative steps");
 
-let t = range(0, 24).reshape([2, 3, 4]);
+iterated_vector_count = 0;
+for value in sequence {
+    assert(is_tensor(value), "iterating a rank-1 tensor should yield rank-0 tensors");
+    assert(ndim(value) == 0, "rank-1 iteration should yield scalar-shaped tensors");
+    iterated_vector_count += 1;
+}
+assert(iterated_vector_count == 3, "rank-1 iteration should visit each value");
+
+t = arange(0, 24).reshape([2, 3, 4]);
+iterated_plane_count = 0;
+iterated_row_count = 0;
+iterated_value_sum = 0;
+for plane in t {
+    assert(is_tensor(plane), "iterating a rank-3 tensor should yield rank-2 tensor views");
+    assert(shape(plane) == tuple(3, 4), "rank-3 iteration should preserve remaining dimensions");
+    iterated_plane_count += 1;
+    for row in plane {
+        assert(is_tensor(row), "iterating a rank-2 tensor should yield rank-1 tensor views");
+        assert(shape(row) == tuple(4), "rank-2 iteration should preserve the row dimension");
+        iterated_row_count += 1;
+        for value in row {
+            assert(is_tensor(value), "rank-1 iteration should yield rank-0 tensor views");
+            assert(ndim(value) == 0, "the last iteration axis should yield scalar tensors");
+            iterated_value_sum += value;
+        }
+    }
+}
+assert(iterated_plane_count == 2, "rank-3 iteration should visit each first-axis slice");
+assert(iterated_row_count == 6, "nested iteration should visit every second-axis row");
+assert(iterated_value_sum == 276, "nested iteration should visit each tensor value once");
+
 assert(type(t[0]) == "tensor", "single-axis tensor indexing should return a tensor");
 assert(type(t[0][0]) == "tensor", "chained tensor indexing should return a tensor");
 assert(type(t[0, 0]) == "tensor", "multi-axis tensor indexing should return a tensor");
 assert(str(t[0][0]) == str(t[0, 0]), "chained and multi-axis indexing should match");
 assert(type(t[0, 0, 0]) == "tensor", "scalar tensor indexing should return a rank-0 tensor");
 assert(t[0, 0, 0] == 0, "rank-0 tensor indexing should compare with numbers");
+
+view = t[0];
+view[0, 0] = 99;
+assert(t[0, 0, 0] == 99, "basic indexing should return a write-through view");
+t[0, 0, 0] = 0;
+
+reverse_view = t[::-1];
+assert(reverse_view[0, 0, 0] == 12, "negative-step slices should preserve logical order");
+reverse_view[0, 0, 0] = 88;
+assert(t[1, 0, 0] == 88, "negative-step views should write through");
+t[1, 0, 0] = 12;
+
+assert(shape(t[..., 0]) == tuple(2, 3), "ellipsis should fill omitted dimensions");
+assert(shape(t[:, nil, :]) == tuple(2, 1, 3, 4), "nil should insert a dimension");
+assert(shape(t[0..2]) == tuple(2, 3, 4), "range selectors should behave like slices");
+
+fancy = t[[0, 1], [1, 2]];
+assert(shape(fancy) == tuple(2, 4), "paired integer arrays should index elementwise");
+assert(fancy[0, 0] == 4, "paired arrays should select matching coordinates");
+assert(fancy[1, 0] == 20, "paired arrays should select matching coordinates");
+fancy[0, 0] = 99;
+assert(t[0, 1, 0] == 4, "advanced indexing should return a copy");
+assert(shape(t[[[0, 1], [1, 0]]]) == tuple(2, 2, 3, 4), "nested index arrays should preserve index shape");
+
+mask = t > 5;
+assert(shape(mask) == tuple(2, 3, 4), "tensor comparisons should return boolean tensors");
+assert(shape(t[mask]) == tuple(18), "full boolean masks should return flattened selections");
+combined_mask = (t > 5) & (t < 20);
+assert(shape(t[combined_mask]) == tuple(14), "boolean tensor masks should combine elementwise");
+rows_mask = t[:, 0, 0] >= 0;
+columns_mask = t[0, :, 0] > 0;
+assert(shape(t[rows_mask]) == tuple(2, 3, 4), "axis masks should select matching slices");
+assert(shape(t[:, columns_mask]) == tuple(2, 2, 4), "axis masks should work after slices");
+assert(shape(t[[true, false]]) == tuple(1, 3, 4), "boolean lists should select along the first axis");
+assert(shape(t[t.map(x -> x % 2 == 0)]) == tuple(12), "tensor map should create usable boolean masks");
+
+t[:, 0] = ones([1, 4]);
+assert(t[1, 0, 3] == 1, "tensor assignment should broadcast across selected dimensions");
+assignment_mask = t > 20;
+t[assignment_mask] = ones([3]);
+assert(t[1, 2, 3] == 1, "boolean-mask assignment should broadcast tensors");
+t[assignment_mask] += 1;
+assert(t[1, 2, 3] == 2, "augmented mask assignment should update selected elements");
+t[1:2] = 0;
+assert(t[1, 0, 0] == 0, "slice assignment should broadcast scalar values");
+t[[0, 1]] = ones([2, 3, 4]);
+assert(t[1, 2, 3] == 1, "fancy assignment should write to selected slices");
+t[...] = 0;
+assert(t[1, 2, 3] == 0, "ellipsis assignment should select the entire tensor");

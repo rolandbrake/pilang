@@ -13,6 +13,7 @@ builtin/draw3d/generated_shaders.h
 *.dylib
 *.dll
 *.txt
+!tools/tensor_benchmark_results.csv
 
 # Compiled Static libraries
 *.lib
@@ -72,6 +73,7 @@ emscripten_cache/
 
 website/
 Dots and Boxes/
+# builtin/tensor/
 #formatter and minifiers
 # JS/
 

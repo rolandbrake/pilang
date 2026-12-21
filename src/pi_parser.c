@@ -1539,7 +1539,17 @@ static void _emit_classMap(Parser *parser, const char *class_name, const char *p
             _consume(parser, TK_RPAREN, "Expect ')' before method body.");
             _consume(parser, TK_LBRACE, "Expect '{' before method body.");
 
-            push_function(parser->comp, key);
+            // Qualify the method name so instruction metadata is unique per class.
+            size_t qlen = strlen(class_name) + 1 + strlen(key) + 1;
+            char *qualified_name = (char *)malloc(qlen);
+            if (!qualified_name)
+                p_error("Out of memory qualifying method name.",
+                        key_tok.line, key_tok.column);
+            snprintf(qualified_name, qlen, "%s.%s", class_name, key);
+
+            push_function(parser->comp, qualified_name);
+            free(qualified_name);
+
             parser->comp->current->param_names = params;
 
             add_local(parser->comp, "this");
@@ -1791,8 +1801,18 @@ static void _import_item(Parser *parser)
 
     parts[count++] = _consume(parser, TK_ID, "Expect module name after 'import'.");
 
-    while (_match(parser, TK_DOT))
+    for (;;)
     {
+        // "m.*" is lexed as the ".*" operator token
+        if (_match(parser, TK_DOT_PROD))
+        {
+            import_all = TRUE;
+            break;
+        }
+
+        if (!_match(parser, TK_DOT))
+            break;
+
         if (_check(parser, TK_MULT))
         {
             _next(parser);
@@ -1816,7 +1836,11 @@ static void _import_item(Parser *parser)
         alias_tok = _consume(parser, TK_ID, "Expect alias name after ':'.");
         has_alias = TRUE;
 
-        if (_match(parser, TK_DOT))
+        if (_match(parser, TK_DOT_PROD))
+        {
+            import_all = TRUE;
+        }
+        else if (_match(parser, TK_DOT))
         {
             if (_check(parser, TK_MULT))
             {
@@ -3456,6 +3480,12 @@ static bool _slice_expr(Parser *parser)
     int index;
     bool is_slice = FALSE;
     Token token = _peek(parser);
+
+    if (_match(parser, TK_ELLIPSIS))
+    {
+        emit_16u(parser->comp, OP_LOAD_CONST, "NAN", 0);
+        return FALSE;
+    }
 
     if (_check(parser, TK_COLON))
     {

@@ -25,17 +25,19 @@ fun accuracy(model, samples) {
 
 
 fun cache_features(model, samples, drop_images = true) {
-    let cached = []
+    let cached = []    
 
     for sample in samples {
         cached += {
             label: sample.label,
             features: model.features(sample.image)
         }
+        
 
         if drop_images
             sample.image = nil
     }
+
 
     if drop_images
         sys.gc()
@@ -192,6 +194,7 @@ fun show_training_plots(history, samples) {
 
 
 fun demo() {
+    println("loading MNIST dataset...")
     let train_samples = mnist.read_train(TRAIN_LIMIT)
     let test_samples = mnist.read_test(TEST_LIMIT)
     let model = LeNet5()

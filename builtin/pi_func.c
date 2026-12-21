@@ -41,10 +41,10 @@ static Value _state_get(VM *vm, PiMap *state, const char *key, const Value fallb
 // Native wrapper callbacks recover their closure state from the currently executing function.
 static PiMap *_current_stateMap(VM *vm, const char *name)
 {
-    if (vm->function == NULL || vm->function->type != OBJ_FUN)
+    if (vm->active_native == NULL || vm->active_native->type != OBJ_FUN)
         vm_errorf(vm, "%s: invalid function context.", name);
 
-    Function *fn = (Function *)vm->function;
+    Function *fn = (Function *)vm->active_native;
     if (fn->instance == NULL || fn->instance->type != OBJ_MAP)
         vm_errorf(vm, "%s: missing function state.", name);
 

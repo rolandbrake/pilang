@@ -75,19 +75,33 @@ static char *_file_readText(const char *path)
 
 static char *_copy_dirName(const char *path)
 {
-    if (!path)
-        return strdup(".");
+    if (!path || path[0] == '\0')
+        return NULL;
 
     char *dir = strdup(path);
+    if (!dir)
+        return NULL;
+
     int len = (int)strlen(dir);
     while (len > 0 && dir[len - 1] != '/' && dir[len - 1] != '\\')
         len--;
+
     if (len == 0)
     {
+        /* Bare filename: no directory component. Caller falls back to cwd. */
         free(dir);
-        return strdup(".");
+        return NULL;
     }
+
     dir[len - 1] = '\0';
+
+    /* "/main.pi" -> "" -> "/" */
+    if (dir[0] == '\0')
+    {
+        free(dir);
+        return strdup("/");
+    }
+
     return dir;
 }
 
@@ -485,10 +499,20 @@ Value load_module(VM *vm, const char *name)
         return loaded;
     }
 
+    // Directory containing the resolved module file. `module.path` is always
+    // the directory; `module.name` is always the logical name without .pi.
+    char *module_dir = _copy_dirName(resolved);
+    if (!module_dir)
+    {
+        char cwd[4096];
+        module_dir = getcwd(cwd, sizeof(cwd)) ? strdup(cwd) : strdup(".");
+    }
+
     // Create/cache module object early to support recursive imports.
-    Object *module_obj = new_module(vm, name, resolved, FALSE, FALSE);
+    Object *module_obj = new_module(vm, name, module_dir, FALSE, FALSE);
     Value module_val = NEW_OBJ(module_obj);
     ht_put(vm->modules, resolved, &module_val);
+    free(module_dir);
 
     ObjModule *module = AS_MODULE(module_val);
     char *source = NULL;
@@ -532,6 +556,13 @@ Value load_module(VM *vm, const char *name)
     if (module_vm->current_path)
         free(module_vm->current_path);
     module_vm->current_path = _copy_dirName(resolved);
+    if (!module_vm->current_path)
+    {
+        char cwd[4096];
+        module_vm->current_path = getcwd(cwd, sizeof(cwd))
+                                      ? strdup(cwd)
+                                      : strdup(".");
+    }
 
     // Inside imported files, `module` refers to that file's module object.
     ht_set(module_vm->globals, "module", &module_val);
@@ -565,11 +596,12 @@ Value load_module(VM *vm, const char *name)
     module->constants = comp->constants;
     module->names = comp->names;
     module->instrs = comp->instrs;
-    
+
     comp->code = NULL;
     comp->constants = NULL;
     comp->names = NULL;
     comp->instrs = NULL;
+
 
     if (parser)
         free_parser(parser);

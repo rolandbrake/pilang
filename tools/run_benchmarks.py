@@ -98,10 +98,11 @@ def run_once(command: list[str]) -> float:
             f"Command failed (exit {result.returncode}):\n{message}"
         )
 
-    # Benchmarks print their own internal elapsed runtime in milliseconds.
-    # Use the last numeric line so accidental debug output before it is ignored.
+    # Benchmarks print their own internal elapsed runtime as a bare number of
+    # milliseconds. Pilang appends an "Execution Time" banner, which measures
+    # process work outside the benchmark and must not be used here.
     for line in reversed(result.stdout.splitlines()):
-        match = NUMBER_RE.search(line.strip())
+        match = NUMBER_RE.fullmatch(line.strip())
         if match:
             return float(match.group())
 

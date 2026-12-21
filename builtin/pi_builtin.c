@@ -134,6 +134,11 @@ BuiltinModule *builtin_modules[] = {
     &module_imageColor,
     &module_audio,
     &module_tensor,
+    &module_tensorNN,
+    &module_tensorMath,
+    &module_tensorRandom,
+    &module_tensorLinalg,
+    &module_tensorStats,
 
 };
 

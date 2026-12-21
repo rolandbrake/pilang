@@ -95,7 +95,7 @@ literals. `<-` assigns and returns its assigned value; do not chain it.
 ## Operators
 
 ```text
-Arithmetic:       +  -  *  /  %  **  @  *.
+Arithmetic:       +  -  *  /  %  **  @  .*
 Comparison:       ==  !=  <  <=  >  >=  is  in
 Logical:          !  &&  ||
 Bitwise:          ~  &  |  ^  <<  >>  >>>
@@ -106,7 +106,7 @@ Postfix:          .member   [index]   [start:stop:step]   (...)   ++   --
 
 `+` concatenates strings and tuples; adding to a list appends the right-hand
 value. `*` repeats strings/lists/tuples with a numeric count. `@` is list dot
-product and `*.` is elementwise multiplication. `&&` and `||` short-circuit.
+product and `.*` is elementwise multiplication. `&&` and `||` short-circuit.
 
 ```swift
 let label = score >= 60 ? "pass" : "fail"
@@ -283,10 +283,11 @@ Lists and strings support receiver-style methods. Common methods include
 
 ```swift
 import tensor:t
+import tensor.math.{matmult}
 
-let matrix = t.from([[1, 2], [3, 4]])
+let matrix = t.tensor([[1, 2], [3, 4]])
 let identity = t.eye(2, 2)
-println(t.matmult(matrix, identity))
+println(matmult(matrix, identity))
 println(t.mean(matrix))
 println(t.shape(matrix))
 ```
@@ -294,7 +295,7 @@ println(t.shape(matrix))
 Built-in modules include `math`, `stats`, `random`, `time`, `io`, `fs`, `os`,
 `sys`, `col`, `func`, `string`, `type`, `lang`, `obj`, `tensor`, `draw`,
 `plot`, `plot3d`, `image`, and `net.socket`. Import only what is needed and
-consult `docs/8. Modules/8.4 Built-in Modules/` for complete APIs.
+consult `docs/9. Modules/9.4 Built-in Modules/` for complete APIs.
 
 ## Agent checklist
 

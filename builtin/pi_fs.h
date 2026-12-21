@@ -37,6 +37,14 @@ Value fs_listdir(VM *vm, int argc, Value *argv);
 Value fs_cwd(VM *vm, int argc, Value *argv);
 Value fs_chdir(VM *vm, int argc, Value *argv);
 
+// TODO: Implement these set of functions for directory operations
+Value fs_parent(VM *vm, int argc, Value *argv);
+Value fs_resolve(VM *vm, int argc, Value *argv);
+Value fs_normalize(VM *vm, int argc, Value *argv);
+Value fs_realPath(VM *vm, int argc, Value *argv);
+Value fs_relative(VM *vm, int argc, Value *argv);
+Value fs_isAbsolute(VM *vm, int argc, Value *argv);
+
 // Operators
 Value fs_copy(VM *vm, int argc, Value *argv);
 Value fs_move(VM *vm, int argc, Value *argv);

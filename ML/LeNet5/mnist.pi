@@ -2,11 +2,13 @@ import fs
 import string
 import tensor:t
 import type:tp
+import draw 
+import plot 
 
 
 // MNIST CSV loader for files shaped like:
 //   label,1x1,1x2,...,28x28
-//
+
 // LeNet-5 expects a 1x32x32 image, so each 28x28 digit is normalized to
 // 0..1 and centered with a 2-pixel zero border.
 
@@ -14,8 +16,9 @@ const IMAGE_SIZE = 28
 const LENET_IMAGE_SIZE = 32
 const LENET_PAD = 2
 const PIXEL_SCALE = 255
-const DATA_DIR = fs.join(fs.dirname(module.path), "MNIST")
 
+
+const DATA_DIR = fs.join(fs.abspath("."), "../datasets/MNIST")
 
 fun row_to_sample(row) {
     let fields = string.split(trim(row), ",")
@@ -25,13 +28,13 @@ fun row_to_sample(row) {
 
     let label = tp.int(fields[0])
     let image = t.zeros(1, LENET_IMAGE_SIZE, LENET_IMAGE_SIZE)
-    let index = 1
+    let _index = 1
 
     for y in range(IMAGE_SIZE) {
         for x in range(IMAGE_SIZE) {
             image[0, y + LENET_PAD, x + LENET_PAD] =
-                tp.float(fields[index]) / PIXEL_SCALE
-            index += 1
+                tp.float(fields[_index]) / PIXEL_SCALE
+            _index += 1
         }
     }
 
@@ -43,11 +46,10 @@ fun row_to_sample(row) {
 
 
 fun one_hot(label, classes = 10) {
-    let target = [0 : _ in range(classes)]
+    let target = t.zeros(classes)
     target[label] = 1
     return target
 }
-
 
 fun read_samples(path, limit = 0) {
     let lines = limit == 0 ? fs.read_lines(path) : fs.read_lines(path, limit + 1)
@@ -70,7 +72,6 @@ fun read_samples(path, limit = 0) {
 fun read_train(limit = 0) {
     return read_samples(fs.join(DATA_DIR, "mnist_train.csv"), limit)
 }
-
 
 fun read_test(limit = 0) {
     return read_samples(fs.join(DATA_DIR, "mnist_test.csv"), limit)
@@ -99,6 +100,17 @@ fun batch(samples, start, batch_size) {
 
 fun demo(limit = 6) {
     let samples = read_train(limit)
+
+    let ctx = draw.canvas(400, 400, "MNIST demo")
+
+    let chart = plot.chart(ctx)
+
+    chart.title("MNIST Samples")
+         .imshow(samples[0].image[0])
+         .grid(false)
+         .show()
+
+    draw.run(ctx)
 
     println("loaded samples:", #samples)
 

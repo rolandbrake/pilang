@@ -1,0 +1,151 @@
+import tensor:t
+import tensor.{tensor, zeros, ones, full, shape, ndim, size, reshape, flatten, tran, permute, squeeze, expand_dims, slice, concat, stack, split, is_tensor, is_scalar, is_vector, is_matrix, add, sub, mult, div, pow, neg, exp, log, sqrt, abs, sign, clip, map, maximum, minimum, where, eq, lt, le, gt, ge, sum, mean, min, max, prod, argmax, argmin, any, all, reduce, variance, std, median, cumsum}
+import tensor.nn.{linear, conv2d, avgpool2d, maxpool2d, relu, sigmoid, softmax}
+import tensor.math.{matmult, dot, cross, outer, trace}
+import tensor.random.{seed, rand, randn, randint, shuffle, permutation, choice}
+import tensor.linalg.{solve, inv, det, lu, qr, svd, eig, norm, rank, pinv, cholesky, lstsq}
+import tensor.stats.{percentile, mode, cov, corrcoef, zscore}
+
+a = tensor([[1, 2], [3, 4]])
+assert(ndim(a) == 2 && size(a) == 4, "tensor rank and size helpers should work")
+assert(shape(reshape(a, 4)) == tuple(4) && flatten(a)[3] == 4,
+       "tensor reshape and flatten should preserve all values")
+assert(tran(a)[0, 1] == 3, "tensor.tran should exchange matrix axes")
+assert(shape(squeeze(tensor([[[1, 2, 3]]]))) == tuple(3),
+       "tensor.squeeze should remove all unit dimensions")
+assert(shape(expand_dims(tensor([1, 2, 3]), 0)) == tuple(1, 3),
+       "tensor.expand_dims should insert a dimension")
+assert(slice(a, 1, 2, dim=0)[0, 1] == 4,
+       "tensor.slice should honor the selected dimension")
+assert(shape(concat(a, a, dim=0)) == tuple(4, 2),
+       "tensor.concat should honor the selected dimension")
+assert(is_tensor(a) && is_matrix(a) && is_vector(tensor([1, 2])) &&
+       is_scalar(tensor(1)), "tensor type predicates should reflect tensor rank")
+
+assert(pow(a, 2)[1, 1] == 16, "tensor.pow should calculate elementwise powers")
+assert(neg(a)[0, 1] == -2, "tensor.neg should negate values")
+assert(maximum(a, 2)[0, 0] == 2, "tensor.maximum should accept scalar operands")
+assert(minimum(a, 2)[0, 1] == 2, "tensor.minimum should accept scalar operands")
+assert(mult(a, a)[1, 1] == 16, "tensor.mult should multiply elementwise")
+assert(add(a, 2)[1, 1] == 6, "tensor.add should accept a scalar operand")
+assert(sub(a, 1)[1, 0] == 2, "tensor.sub should accept a scalar operand")
+assert(mult(a, 2)[1, 1] == 8, "tensor.mult should accept a scalar operand")
+assert(div(a, 2)[1, 1] == 2, "tensor.div should accept a scalar operand")
+assert(exp(tensor([0]))[0] == 1 && log(tensor([1]))[0] == 0 &&
+       sqrt(tensor([4]))[0] == 2, "tensor exponential, logarithm, and square root should work")
+assert(abs(tensor([-2]))[0] == 2 && sign(tensor([-2, 0, 3]))[2] == 1 &&
+       clip(tensor([-1, 1, 5]), 0, 2)[2] == 2,
+       "tensor absolute value, sign, and clipping should work")
+assert(map(tensor([2, 3]), x -> x * x)[1] == 9,
+       "tensor.map should apply a function elementwise")
+assert(eq(a, a)[0, 0] && lt(a, 3)[1, 0] && le(a, 3)[1, 0] &&
+       ge(a, 3)[1, 0], "tensor comparisons should return boolean tensors")
+assert(where(gt(a, 2), a, 0)[0, 0] == 0, "tensor.where should select using a boolean mask")
+assert(sum(a) == 10 && mean(a) == 2.5 && min(a) == 1 && max(a) == 4 &&
+       prod(tensor([2, 3, 4])) == 24, "tensor reductions should return the expected values")
+assert(is_tensor(sum(a)) && is_scalar(sum(a)) && is_tensor(any(tensor([0, 1]))),
+       "full reductions should return rank-0 tensors")
+assert(argmax(tensor([3, 9, 2])) == 1 && argmin(tensor([3, 9, 2])) == 2 &&
+       any(tensor([0, 1])) && all(tensor([1, 1])),
+       "tensor index and boolean reductions should work")
+assert(t.reduce(tensor([1, 2, 3]), (left, right) -> left + right, 0) == 6,
+       "tensor.reduce should pass the accumulator and current element")
+assert(t.median(tensor([1, 2, 3, 4])) == 2.5,
+       "tensor.median should average the middle pair for even-sized input")
+assert(std(tensor([1, 2, 3])) > 0, "tensor.std should return a positive standard deviation")
+
+assert(shape(permute(a, (1, 0))) == tuple(2, 2), "tensor.permute should reorder axes")
+assert(permute(tensor([[1, 2, 3], [4, 5, 6]]), (1, 0))[2, 1] == 6,
+       "tensor.permute should preserve indexed values")
+assert(shape(stack([a, a], dim=0)) == tuple(2, 2, 2), "tensor.stack should insert a dimension")
+parts = split(tensor([[1, 2], [3, 4], [5, 6]]), 2, dim=0)
+assert(#parts == 2 && parts[1][0, 1] == 6, "tensor.split should return final remainder")
+assert(cumsum(a, dim=1)[1, 1] == 7, "tensor.cumsum should accumulate along the selected dimension")
+assert(variance(tensor([1, 2, 3])) > 0, "tensor.variance should be publicly accessible")
+
+weights = tensor([[1, 2], [3, 4]])
+linear_out = linear(tensor([1, 2]), weights, tensor([0, 1]))
+assert(linear_out[0] == 5 && linear_out[1] == 12, "tensor.nn.linear should apply weights and bias")
+conv_input = tensor([[[1, 2], [3, 4]]])
+conv_weights = tensor([[[[1]]]])
+assert(conv2d(conv_input, conv_weights, tensor([0]))[0, 1, 1] == 4,
+       "tensor.nn.conv2d should apply a valid convolution")
+assert(avgpool2d(conv_input, 2, 2)[0, 0, 0] == 2.5,
+       "tensor.nn.avgpool2d should average each pooling window")
+assert(relu(tensor([-1, 2]))[0] == 0, "tensor.nn.relu should clamp negative values")
+assert(sigmoid(tensor([0]))[0] == 0.5, "tensor.nn.sigmoid should map zero to one half")
+assert(softmax(tensor([[0, 0], [1, 1]]), dim=1)[0, 1] == 0.5,
+       "tensor.nn.softmax should normalize along dim")
+assert(maxpool2d(tensor([[[1, 2], [3, 4]]]), kernel_size=2)[0, 0, 0] == 4,
+       "tensor.nn.maxpool2d should select each window maximum")
+
+assert(matmult(weights, weights)[0, 0] == 7, "tensor.math.matmult should multiply matrices")
+assert(t.math.matmult(weights, weights)[0, 0] == 7,
+       "tensor submodules should be available from the root module")
+assert(outer(tensor([1, 2]), tensor([3, 4]))[1, 0] == 6,
+       "tensor.math.outer should multiply vector pairs")
+assert(dot(tensor([1, 2]), tensor([3, 4])) == 11 &&
+       cross(tensor([1, 0, 0]), tensor([0, 1, 0]))[2] == 1 &&
+       trace(weights) == 5, "tensor product helpers should return expected results")
+assert(is_scalar(dot(tensor([1, 2]), tensor([3, 4]))) && is_scalar(trace(weights)),
+       "scalar product results should be rank-0 tensors")
+
+seed(17)
+uniform = rand(2, 2)
+normal = randn(2, 2)
+integers = randint(2, 5, [2, 2])
+assert(shape(uniform) == tuple(2, 2) && shape(normal) == tuple(2, 2) &&
+       shape(integers) == tuple(2, 2), "tensor.random constructors should preserve requested shapes")
+assert(integers[0, 0] >= 0 && integers[0, 0] < 10,
+       "tensor.random.randint should return values within the requested range")
+shuffled = shuffle(tensor([1, 2, 3]))
+assert(shape(shuffled) == tuple(3) && sum(shuffled) == 6,
+       "tensor.random.shuffle should preserve every input value")
+permuted = permutation(5)
+assert(shape(permuted) == tuple(5), "tensor.random.permutation should create an index vector")
+
+c = choice(tensor([10, 20, 30]))
+assert(c == 10 || c == 20 || c == 30,
+       "tensor.random.choice should select a tensor element")
+assert(is_scalar(c), "tensor.random.choice should return a rank-0 tensor")
+// assert(choice(tensor([10, 20, 30])) == 10 || choice(tensor([10, 20, 30])) == 20 || choice(tensor([10, 20, 30])) == 30,
+//        "tensor.random.choice should select a tensor element")
+
+assert(det(weights) == -2, "tensor.linalg.det should handle general square matrices")
+assert(norm(tensor([3, 4])) == 5 && rank(tensor([[1, 2], [2, 4]])) == 1,
+       "tensor.linalg norm and rank should handle vectors and singular matrices")
+assert(is_scalar(det(weights)) && is_scalar(norm(tensor([3, 4]))) &&
+       is_scalar(rank(tensor([[1, 2], [2, 4]]))),
+       "scalar linear algebra results should be rank-0 tensors")
+solution = solve(weights, tensor([5, 11]))
+assert(solution[0] == 1 && solution[1] == 2, "tensor.linalg.solve should solve square systems")
+inverse = inv(weights)
+assert(inverse[0, 0] > -2.1 && inverse[0, 0] < -1.9,
+       "tensor.linalg.inv should invert nonsingular matrices")
+assert(#lu(weights) == 3 && #qr(weights) == 2 && #svd(weights) == 3,
+       "tensor.linalg factorizations should return tuples")
+eigen = eig(tensor([[2, 0], [0, 3]]))
+assert(eigen[0][0] == 3 && eigen[0][1] == 2,
+       "tensor.linalg.eig should return sorted symmetric eigenvalues")
+assert(pinv(tensor([[2, 0], [0, 4]]))[1, 1] == 0.25,
+       "tensor.linalg.pinv should calculate a pseudoinverse")
+assert(cholesky(tensor([[4, 2], [2, 3]]))[1, 0] == 1,
+       "tensor.linalg.cholesky should factor positive-definite matrices")
+least_squares = lstsq(tensor([[1, 0], [0, 1], [1, 1]]), tensor([2, 3, 5]))
+assert(least_squares[0] > 1.99 && least_squares[0] < 2.01 &&
+       least_squares[1] > 2.99 && least_squares[1] < 3.01,
+       "tensor.linalg.lstsq should solve overdetermined systems")
+
+assert(cov(tensor([1, 2, 3]), tensor([2, 4, 6])) == 2,
+       "tensor.stats.cov should calculate sample covariance")
+assert(corrcoef(tensor([1, 2, 3]), tensor([2, 4, 6])) == 1,
+       "tensor.stats.corrcoef should calculate correlation")
+assert(is_scalar(cov(tensor([1, 2, 3]), tensor([2, 4, 6]))) &&
+       is_scalar(corrcoef(tensor([1, 2, 3]), tensor([2, 4, 6]))),
+       "scalar statistics results should be rank-0 tensors")
+assert(percentile(tensor([1, 2, 3, 4]), 50) == 2.5 &&
+       mode(tensor([1, 2, 2, 3])) == 2,
+       "tensor.stats percentile and mode should return expected values")
+standardized = zscore(tensor([1, 2, 3]))
+assert(standardized[0] == -1 && standardized[2] == 1,
+       "tensor.stats.zscore should standardize values")

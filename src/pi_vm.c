@@ -1,4 +1,5 @@
 #include <math.h>
+#include <limits.h>
 #include <stdint.h>
 #include <stdarg.h>
 #include <time.h>
@@ -28,6 +29,9 @@
 
 volatile InterruptFlag interrupt_requested = 0;
 
+/* tensor dot / matrix product, implemented in builtin/tensor/tn_math.c */
+Value tn_dot(VM *vm, int argc, Value *argv);
+
 static void _add_objectClassMembers(PiClass *klass);
 static Value _construct(VM *vm, PiClass *_class, size_t argc, Value *argv, Value kw_args);
 
@@ -36,6 +40,7 @@ static Value _bind_callable(VM *vm, PiInstance *instance);
 static Value _bind_nativeMethod(Object *instance, NativeMethod *method);
 
 static void _gc_collect(VM *vm);
+static size_t tensor_bytes_since_gc = 0;
 
 static char *_copy_dirName(const char *path)
 {
@@ -50,12 +55,45 @@ static char *_copy_dirName(const char *path)
 
     if (len == 0)
     {
+        /* No directory separator: entry is a bare filename in cwd. */
         free(dir);
-        return strdup(".");
+        return NULL; /* signal "use cwd" */
     }
 
+    /* len points one past the separator; strip it. */
     dir[len - 1] = '\0';
+
+    /* Handle "/main.pi" -> "" -> "/" */
+    if (dir[0] == '\0')
+    {
+        free(dir);
+        return strdup("/");
+    }
+
     return dir;
+}
+
+static char *_module_logicalName(const char *entry_name)
+{
+    if (!entry_name || entry_name[0] == '\0')
+        return strdup("<main>");
+
+    const char *base = entry_name;
+    const char *slash = strrchr(entry_name, '/');
+    const char *bslash = strrchr(entry_name, '\\');
+    if (slash && (!bslash || slash > bslash))
+        base = slash + 1;
+    else if (bslash)
+        base = bslash + 1;
+
+    char *name = strdup(base);
+    if (!name)
+        return NULL;
+
+    size_t len = strlen(name);
+    if (len > 3 && strcmp(name + len - 3, ".pi") == 0)
+        name[len - 3] = '\0';
+    return name;
 }
 
 static ObjModule *_vm_currentModule(VM *vm)
@@ -290,10 +328,23 @@ static Object *_set_difference(PiSet *left, PiSet *right)
 
 static const char *_vm_moduleLabel(VM *vm)
 {
+    static char buffer[4096];
     ObjModule *module = _vm_currentModule(vm);
 
     if (!module)
         return NULL;
+
+    if (module->builtin)
+        return module->name;
+
+    if (module->path && module->path[0] != '\0' &&
+        module->name && module->name[0] != '\0')
+    {
+        const char *last_dot = strrchr(module->name, '.');
+        const char *seg = last_dot ? last_dot + 1 : module->name;
+        snprintf(buffer, sizeof(buffer), "%s\\%s.pi", module->path, seg);
+        return buffer;
+    }
 
     if (module->path && module->path[0] != '\0')
         return module->path;
@@ -315,15 +366,16 @@ static Instruction *_vm_instrForOffset(VM *vm, int target_offset)
     {
         Function *fn = (Function *)vm->function;
 
+        /* Natives have no bytecode — return NULL so vm_error shows
+         * "unknown location" instead of some random <global> instruction. */
+        if (FUNC_HAS_FLAG(fn, FUNC_NATIVE))
+            return NULL;
+
         if (fn->name && fn->name[0] != '\0')
             scope_name = fn->name;
     }
 
     List *instrs = _ht_get(vm->instrs, scope_name);
-
-    if (!instrs && strcmp(scope_name, "<global>") != 0)
-        instrs = _ht_get(vm->instrs, "<global>");
-
     if (!instrs)
         return NULL;
 
@@ -411,6 +463,8 @@ VM *init_vm(Compiler *comp, const char *entry_name, bool is_main)
     vm->open_upvalues = NULL;
 
     vm->function = NULL;
+    vm->active_native = NULL;
+
     vm->_kw_args = NEW_NIL();
 
     vm->obj_count = 0;
@@ -419,29 +473,25 @@ VM *init_vm(Compiler *comp, const char *entry_name, bool is_main)
 
     vm->modules = ht_create(sizeof(Value));
     vm->project_build = NULL;
-    vm->current_path = getcwd(NULL, 0);
     vm->object_class = NULL;
+
+    vm->current_path = getcwd(NULL, 0);
 
     if (entry_name && entry_name[0] != '\0')
     {
         char *entry_dir = _copy_dirName(entry_name);
-        if (entry_dir)
+        if (entry_dir) /* only replace when we got a real dir */
         {
             free(vm->current_path);
             vm->current_path = entry_dir;
         }
     }
 
-    const char *module_name = (entry_name && entry_name[0] != '\0') ? entry_name : "<main>";
-    const char *module_path = (entry_name && entry_name[0] != '\0')
-                                  ? entry_name
-                                  : (vm->current_path ? vm->current_path : "");
-    Object *main_module_obj = new_module(
-        vm,
-        module_name,
-        module_path,
-        FALSE,
-        is_main);
+    char *module_name = _module_logicalName(entry_name);
+    const char *module_path = vm->current_path ? vm->current_path : "";
+
+    Object *main_module_obj = new_module(vm, module_name, module_path, FALSE, is_main);
+    free(module_name);
 
     /* Treat the entry module as loaded so imports cannot re-enter it. */
     ObjModule *main_module = (ObjModule *)main_module_obj;
@@ -484,13 +534,31 @@ void vm_reset(VM *vm, Compiler *comp)
     vm->gc_bytes = gc_recountBytes(vm);
     vm->next_gc_bytes = vm->gc_bytes + GC_INITIAL_BYTES;
     vm->gc_requested = FALSE;
+    tensor_bytes_since_gc = 0;
 
     vm->open_upvalues = NULL;
     vm->function = NULL;
+    vm->active_native = NULL;
+
     vm->_kw_args = NEW_NIL();
 
     mark_constants(vm);
 }
+
+/* Tensor-aware GC pacing:
+ * Large tensors are cheap to create but expensive to keep around as garbage:
+ * every result that is not recycled lands on never-touched memory (page
+ * faults + cold cache). The generic byte threshold may never fire for a short
+ * numeric script, so large tensor results also count against their own,
+ * smaller budget. When it is exceeded the GC is requested; the freed data
+ * blocks then flow back into the tensor pool and are reused while still
+ * mapped and (mostly) cache-resident.
+ *
+ * Heuristic and process-wide (not per VM). Tune with the macros below. */
+#define TENSOR_GC_MIN_OBJECT_BYTES (256u * 1024u) /* only count big tensors */
+#define TENSOR_GC_MIN_BUDGET (4u * 1024u * 1024u)
+#define TENSOR_GC_MAX_BUDGET (32u * 1024u * 1024u)
+static size_t tensor_gc_budget = TENSOR_GC_MIN_BUDGET;
 
 inline Object *add_obj(VM *vm, Object *obj)
 {
@@ -509,15 +577,23 @@ inline Object *add_obj(VM *vm, Object *obj)
     if (vm->gc_bytes >= vm->next_gc_bytes)
         vm->gc_requested = TRUE;
 
+    if (obj->type == OBJ_TENSOR && obj->gc_bytes >= TENSOR_GC_MIN_OBJECT_BYTES)
+    {
+        tensor_bytes_since_gc += obj->gc_bytes;
+        if (tensor_bytes_since_gc >= tensor_gc_budget)
+            vm->gc_requested = TRUE;
+    }
+
     return obj;
 }
 
 static void _gc_collect(VM *vm)
 {
+#ifdef DEBUG
     size_t before = vm->gc_bytes;
+#endif
     run_gc(vm);
     size_t after = gc_recountBytes(vm);
-    size_t collected = before > after ? before - after : 0;
     size_t allocation_budget = after / 2;
 
     if (allocation_budget < GC_MIN_ALLOCATION_BYTES)
@@ -529,7 +605,17 @@ static void _gc_collect(VM *vm)
     vm->next_gc_bytes = after + allocation_budget;
     vm->gc_requested = FALSE;
 
+    /* tensor pacing: restart the count; scale with the live heap so that
+     * programs holding lots of data are not collected needlessly often */
+    tensor_bytes_since_gc = 0;
+    tensor_gc_budget = after / 8;
+    if (tensor_gc_budget < TENSOR_GC_MIN_BUDGET)
+        tensor_gc_budget = TENSOR_GC_MIN_BUDGET;
+    else if (tensor_gc_budget > TENSOR_GC_MAX_BUDGET)
+        tensor_gc_budget = TENSOR_GC_MAX_BUDGET;
+
 #ifdef DEBUG
+    size_t collected = before > after ? before - after : 0;
     printf(PI_COLOR_INFO "[GC] Before: %zu bytes, After: %zu bytes, Collected: %zu bytes, Next threshold: %zu bytes" PI_COLOR_RESET "\n",
            before, after, collected, vm->next_gc_bytes);
 #endif
@@ -1386,14 +1472,7 @@ static bool _iterator_nextOne(VM *vm, PiIterator *iterator, Value *out)
     }
     case PI_ITER_TENSOR:
     {
-        PiTensor *tensor = AS_TENSOR(iterable);
-        if (tensor->ndim == 0 || iterator->state.index >= (size_t)tensor->shape[0])
-            return FALSE;
-        int index = (int)iterator->state.index++;
-        *out = tensor->ndim == 1
-                   ? NEW_NUM(tensor_getFlat(tensor, index))
-                   : NEW_OBJ(add_obj(vm, tensor_rowAsList(tensor, index)));
-        return TRUE;
+        return tensor_iterNextAt(vm, AS_TENSOR(iterable), &iterator->state.index, out);
     }
     case PI_ITER_SET:
     {
@@ -1554,155 +1633,98 @@ static Value _construct(VM *vm, PiClass *_class, size_t argc, Value *argv, Value
     return NEW_OBJ(instance);
 }
 
-static double _tensor_applyBinary(int op, double left, double right)
+static inline Value _vm_tensorValue(VM *vm, PiTensor *tensor)
 {
-    switch (op)
+    return NEW_OBJ(add_obj(vm, (Object *)tensor));
+}
+
+static inline Value _vm_tensorScalarBinary(VM *vm, PiTensor *tensor,
+                                           double scalar, int op,
+                                           bool scalar_left)
+{
+    return _vm_tensorValue(vm, tensor_scalarBinary(tensor, scalar, op,
+                                                   scalar_left));
+}
+
+static inline Value _vm_tensorBroadcastBinary(VM *vm, PiTensor *left,
+                                              PiTensor *right, int op)
+{
+    PiTensor *result = NULL;
+    if (tensor_broadcastBinary(left, right, op, &result) != TN_STATUS_OK)
     {
-    case 0:
-        return left + right;
-    case 1:
-        return left - right;
-    case 2:
-        return left * right;
-    case 3:
-        return right == 0.0 ? INFINITY : left / right;
-    case 7:
-        return pow(left, right);
-    default:
-        return NAN;
-    }
-}
-
-static Value _tensor_scalarBinary(VM *vm, PiTensor *tensor, double scalar, int op, bool scalar_left)
-{
-    PiTensor *result = (PiTensor *)add_obj(vm, new_tensor(tensor->ndim, tensor->shape, tensor->type));
-    for (int i = 0; i < tensor->size; i++)
-    {
-        double cell = tensor_getFlat(tensor, i);
-        double value = scalar_left ? _tensor_applyBinary(op, scalar, cell)
-                                   : _tensor_applyBinary(op, cell, scalar);
-        tensor_setFlat(result, i, value);
-    }
-    return NEW_OBJ(result);
-}
-
-static bool _tensor_broadcastShape(PiTensor *left, PiTensor *right, int *ndim, int *shape)
-{
-    *ndim = left->ndim > right->ndim ? left->ndim : right->ndim;
-    for (int i = 0; i < *ndim; i++)
-    {
-        int li = left->ndim - *ndim + i;
-        int ri = right->ndim - *ndim + i;
-        int ldim = li < 0 ? 1 : left->shape[li];
-        int rdim = ri < 0 ? 1 : right->shape[ri];
-
-        if (ldim != rdim && ldim != 1 && rdim != 1)
-            return FALSE;
-
-        shape[i] = ldim > rdim ? ldim : rdim;
-    }
-    return TRUE;
-}
-
-static int _tensor_projectOffset(PiTensor *tensor, int result_ndim, int *result_indices)
-{
-    int offset = 0;
-    int shift = result_ndim - tensor->ndim;
-    for (int i = 0; i < tensor->ndim; i++)
-    {
-        int result_i = i + shift;
-        int index = tensor->shape[i] == 1 ? 0 : result_indices[result_i];
-        offset += index * tensor->strides[i];
-    }
-    return offset;
-}
-
-static Value _tensor_scalarValue(VM *vm, PiTensor *tensor, int *indices)
-{
-    PiTensor *result = (PiTensor *)add_obj(vm, new_tensor(0, NULL, tensor->type));
-    tensor_setFlat(result, 0, tensor_get(tensor, indices));
-    return NEW_OBJ(result);
-}
-
-static PiTensor *_tensor_indexFirstDimension(VM *vm, PiTensor *tensor, int index)
-{
-    int out_ndim = tensor->ndim - 1;
-    int out_shape[MAX_TENSOR_DIMS];
-    int source_indices[MAX_TENSOR_DIMS] = {0};
-    for (int i = 0; i < out_ndim; i++)
-        out_shape[i] = tensor->shape[i + 1];
-
-    PiTensor *result = (PiTensor *)add_obj(vm, new_tensor(out_ndim, out_shape, tensor->type));
-    source_indices[0] = index;
-    for (int flat = 0; flat < result->size; flat++)
-    {
-        int remainder = flat;
-        for (int dim = out_ndim - 1; dim >= 0; dim--)
-        {
-            source_indices[dim + 1] = remainder % result->shape[dim];
-            remainder /= result->shape[dim];
-        }
-        tensor_setFlat(result, flat, tensor_get(tensor, source_indices));
-    }
-    return result;
-}
-
-static Value _tensor_broadcastBinary(VM *vm, PiTensor *left, PiTensor *right, int op)
-{
-    int shape[16];
-    int ndim = 0;
-    if (left->ndim > 16 || right->ndim > 16 || !_tensor_broadcastShape(left, right, &ndim, shape))
         vm_error(vm, "Tensor broadcast dimension mismatch.");
-
-    PiTensor *result = (PiTensor *)add_obj(vm, new_tensor(ndim, shape, TN_FLOAT64));
-    int indices[16] = {0};
-
-    for (int flat = 0; flat < result->size; flat++)
-    {
-        int remaining = flat;
-        for (int dim = 0; dim < ndim; dim++)
-        {
-            indices[dim] = remaining / result->strides[dim];
-            remaining %= result->strides[dim];
-        }
-
-        double l = tensor_getFlat(left, _tensor_projectOffset(left, ndim, indices));
-        double r = tensor_getFlat(right, _tensor_projectOffset(right, ndim, indices));
-        tensor_setFlat(result, flat, _tensor_applyBinary(op, l, r));
+        return NEW_NIL();
     }
-
-    return NEW_OBJ(result);
+    return _vm_tensorValue(vm, result);
 }
 
-typedef struct TensorSliceSpec
+static inline Value _vm_tensorCompareBinary(VM *vm, Value left, Value right,
+                                            int op)
 {
-    int start;
-    int end;
-    int step;
-    int count;
-} TensorSliceSpec;
-
-static int _tensor_sliceBound(int length, double value, int sign)
-{
-    int bound = (int)value;
-
-    if (bound < 0)
-        bound += length;
-
-    if (sign > 0)
+    bool left_is_tensor = IS_TENSOR(left);
+    bool right_is_tensor = IS_TENSOR(right);
+    TensorBinaryOperand left_operand = {
+        left_is_tensor ? AS_TENSOR(left) : NULL,
+        left_is_tensor ? 0.0 : as_number(left)};
+    TensorBinaryOperand right_operand = {
+        right_is_tensor ? AS_TENSOR(right) : NULL,
+        right_is_tensor ? 0.0 : as_number(right)};
+    PiTensor *result = NULL;
+    TensorStatus status = tensor_compareBinary(left_operand, right_operand,
+                                               op, &result);
+    if (status != TN_STATUS_OK)
     {
-        if (bound < 0)
-            return 0;
-        if (bound > length)
-            return length;
-        return bound;
+        vm_error(vm, status == TN_STATUS_SHAPE_MISMATCH
+                         ? "Tensor comparison broadcast dimension mismatch."
+                         : "Tensor comparison requires a tensor operand.");
+        return NEW_NIL();
+    }
+    return _vm_tensorValue(vm, result);
+}
+
+static inline Value _vm_tensorMaskBinary(VM *vm, Value left, Value right,
+                                         int op)
+{
+    bool left_is_tensor = IS_TENSOR(left);
+    bool right_is_tensor = IS_TENSOR(right);
+    if (left_is_tensor && right_is_tensor)
+    {
+        TensorBinaryOperand left_operand = {AS_TENSOR(left), 0.0};
+        TensorBinaryOperand right_operand = {AS_TENSOR(right), 0.0};
+        PiTensor *result = NULL;
+        if (tensor_maskBinary(left_operand, right_operand, op, &result) !=
+            TN_STATUS_OK)
+        {
+            vm_error(vm, "Boolean tensor operands must have compatible shapes.");
+            return NEW_NIL();
+        }
+        return _vm_tensorValue(vm, result);
     }
 
-    if (bound < -1)
-        return -1;
-    if (bound >= length)
-        return length - 1;
-    return bound;
+    PiTensor *tensor = left_is_tensor    ? AS_TENSOR(left)
+                       : right_is_tensor ? AS_TENSOR(right)
+                                         : NULL;
+    if (!tensor || tensor->type != TN_BOOL ||
+        !(IS_BOOL(left) || IS_BOOL(right)))
+    {
+        vm_error(vm, "Bitwise tensor operations require boolean tensors.");
+        return NEW_NIL();
+    }
+
+    TensorBinaryOperand left_operand = {
+        left_is_tensor ? AS_TENSOR(left) : NULL,
+        IS_BOOL(left) && AS_BOOL(left) ? 1.0 : 0.0};
+    TensorBinaryOperand right_operand = {
+        right_is_tensor ? AS_TENSOR(right) : NULL,
+        IS_BOOL(right) && AS_BOOL(right) ? 1.0 : 0.0};
+    PiTensor *result = NULL;
+    if (tensor_maskBinary(left_operand, right_operand, op, &result) !=
+        TN_STATUS_OK)
+    {
+        vm_error(vm, "Boolean tensor operands must have compatible shapes.");
+        return NEW_NIL();
+    }
+    return _vm_tensorValue(vm, result);
 }
 
 static bool _is_PrivateModuleName(const char *name)
@@ -2029,7 +2051,12 @@ OP_JUMP_IF_FALSE:
         Value value = POP();
         bool condition = IS_BOOL(value) ? AS_BOOL(value) : as_bool(value);
         if (!condition)
+        {
             pc += offset - 1;
+            /* backward conditional jump = loop back-edge: safe point */
+            if (offset < 0 && vm->gc_requested)
+                _gc_collect(vm);
+        }
         else
             pc += 2;
         VM_DISPATCH_SAFE();
@@ -2039,6 +2066,13 @@ OP_JUMP:
     {
         int offset = (int16_t)((code[pc] << 8) | code[pc + 1]);
         pc += offset - 1;
+        /* Loop back-edge safe point. Previously the GC only ran on function
+         * return and at HALT, so a top-level loop that never calls a function
+         * could not collect anything until the program ended. The statement
+         * boundary here has no live temporaries outside the VM stack, globals
+         * and iterator stack, all of which are GC roots. */
+        if (offset < 0 && vm->gc_requested)
+            _gc_collect(vm);
         VM_DISPATCH_SAFE();
     }
 
@@ -2048,7 +2082,11 @@ OP_JUMP_IF_TRUE:
         Value value = POP();
         bool condition = IS_BOOL(value) ? AS_BOOL(value) : as_bool(value);
         if (condition)
+        {
             pc += offset - 1;
+            if (offset < 0 && vm->gc_requested)
+                _gc_collect(vm);
+        }
         else
             pc += 2;
         VM_DISPATCH_SAFE();
@@ -2121,15 +2159,15 @@ OP_COMPARE:
         right = POP();
         left = POP();
 
-        bool left_tensor  = IS_TENSOR(left)  && AS_TENSOR(left)->ndim  == 0;
-        bool right_tensor = IS_TENSOR(right) && AS_TENSOR(right)->ndim == 0;
-        
+        bool left_tensor = IS_TENSOR(left) && tensor_isScalar(AS_TENSOR(left));
+        bool right_tensor = IS_TENSOR(right) && tensor_isScalar(AS_TENSOR(right));
+
         if (op <= 5 &&
-            (is_numeric(left)  || left_tensor ) &&
+            (is_numeric(left) || left_tensor) &&
             (is_numeric(right) || right_tensor))
         {
-            double l = left_tensor  ? tensor_getFlat(AS_TENSOR(left) , 0) : as_number(left);
-            double r = right_tensor ? tensor_getFlat(AS_TENSOR(right), 0) : as_number(right);
+            double l = left_tensor ? tensor_scalarValue(AS_TENSOR(left)) : as_number(left);
+            double r = right_tensor ? tensor_scalarValue(AS_TENSOR(right)) : as_number(right);
 
             bool result = FALSE;
             switch (op)
@@ -2154,6 +2192,15 @@ OP_COMPARE:
                 break;
             }
             PUSH(NEW_BOOL(result));
+            VM_DISPATCH_SAFE();
+        }
+
+        if (op <= 5 &&
+            (IS_TENSOR(left) || IS_TENSOR(right)) &&
+            (IS_TENSOR(left) || is_numeric(left)) &&
+            (IS_TENSOR(right) || is_numeric(right)))
+        {
+            PUSH(_vm_tensorCompareBinary(vm, left, right, op));
             VM_DISPATCH_SAFE();
         }
 
@@ -2381,6 +2428,12 @@ OP_BINARY:
         right = _pop_stack(vm);
         left = _pop_stack(vm);
 
+        if ((op == 8 || op == 9) && (IS_TENSOR(left) || IS_TENSOR(right)))
+        {
+            _push_stack(vm, _vm_tensorMaskBinary(vm, left, right, op));
+            VM_DISPATCH_SAFE();
+        }
+
         if (op <= 13 && is_numeric(left) && is_numeric(right))
         {
             PUSH(_op_binaryNum(op, as_number(left), as_number(right)));
@@ -2446,16 +2499,16 @@ OP_BINARY:
             if (IS_TENSOR(left))
             {
                 if (IS_TENSOR(right))
-                    _push_stack(vm, _tensor_broadcastBinary(vm, AS_TENSOR(left), AS_TENSOR(right), 0));
+                    _push_stack(vm, _vm_tensorBroadcastBinary(vm, AS_TENSOR(left), AS_TENSOR(right), 0));
                 else if (is_numeric(right))
-                    _push_stack(vm, _tensor_scalarBinary(vm, AS_TENSOR(left), as_number(right), 0, FALSE));
+                    _push_stack(vm, _vm_tensorScalarBinary(vm, AS_TENSOR(left), as_number(right), 0, FALSE));
                 else
                     vm_error(vm, "Unsupported right operand for tensor [+].");
                 break;
             }
             if (IS_TENSOR(right) && is_numeric(left))
             {
-                _push_stack(vm, _tensor_scalarBinary(vm, AS_TENSOR(right), as_number(left), 0, TRUE));
+                _push_stack(vm, _vm_tensorScalarBinary(vm, AS_TENSOR(right), as_number(left), 0, TRUE));
                 break;
             }
 
@@ -2540,16 +2593,16 @@ OP_BINARY:
             if (IS_TENSOR(left))
             {
                 if (IS_TENSOR(right))
-                    _push_stack(vm, _tensor_broadcastBinary(vm, AS_TENSOR(left), AS_TENSOR(right), 1));
+                    _push_stack(vm, _vm_tensorBroadcastBinary(vm, AS_TENSOR(left), AS_TENSOR(right), 1));
                 else if (is_numeric(right))
-                    _push_stack(vm, _tensor_scalarBinary(vm, AS_TENSOR(left), as_number(right), 1, FALSE));
+                    _push_stack(vm, _vm_tensorScalarBinary(vm, AS_TENSOR(left), as_number(right), 1, FALSE));
                 else
                     vm_error(vm, "Unsupported right operand for tensor [-].");
                 break;
             }
             if (IS_TENSOR(right) && is_numeric(left))
             {
-                _push_stack(vm, _tensor_scalarBinary(vm, AS_TENSOR(right), as_number(left), 1, TRUE));
+                _push_stack(vm, _vm_tensorScalarBinary(vm, AS_TENSOR(right), as_number(left), 1, TRUE));
                 break;
             }
             {
@@ -2661,16 +2714,16 @@ OP_BINARY:
             if (IS_TENSOR(left))
             {
                 if (IS_TENSOR(right))
-                    _push_stack(vm, _tensor_broadcastBinary(vm, AS_TENSOR(left), AS_TENSOR(right), 2));
+                    _push_stack(vm, _vm_tensorBroadcastBinary(vm, AS_TENSOR(left), AS_TENSOR(right), 2));
                 else if (is_numeric(right))
-                    _push_stack(vm, _tensor_scalarBinary(vm, AS_TENSOR(left), as_number(right), 2, FALSE));
+                    _push_stack(vm, _vm_tensorScalarBinary(vm, AS_TENSOR(left), as_number(right), 2, FALSE));
                 else
                     vm_error(vm, "Unsupported right operand for tensor [*].");
                 break;
             }
             if (IS_TENSOR(right) && is_numeric(left))
             {
-                _push_stack(vm, _tensor_scalarBinary(vm, AS_TENSOR(right), as_number(left), 2, TRUE));
+                _push_stack(vm, _vm_tensorScalarBinary(vm, AS_TENSOR(right), as_number(left), 2, TRUE));
                 break;
             }
             {
@@ -2690,16 +2743,16 @@ OP_BINARY:
             if (IS_TENSOR(left))
             {
                 if (IS_TENSOR(right))
-                    _push_stack(vm, _tensor_broadcastBinary(vm, AS_TENSOR(left), AS_TENSOR(right), 3));
+                    _push_stack(vm, _vm_tensorBroadcastBinary(vm, AS_TENSOR(left), AS_TENSOR(right), 3));
                 else if (is_numeric(right))
-                    _push_stack(vm, _tensor_scalarBinary(vm, AS_TENSOR(left), as_number(right), 3, FALSE));
+                    _push_stack(vm, _vm_tensorScalarBinary(vm, AS_TENSOR(left), as_number(right), 3, FALSE));
                 else
                     vm_error(vm, "Unsupported right operand for tensor [/].");
                 break;
             }
             if (IS_TENSOR(right) && is_numeric(left))
             {
-                _push_stack(vm, _tensor_scalarBinary(vm, AS_TENSOR(right), as_number(left), 3, TRUE));
+                _push_stack(vm, _vm_tensorScalarBinary(vm, AS_TENSOR(right), as_number(left), 3, TRUE));
                 break;
             }
             {
@@ -2730,16 +2783,16 @@ OP_BINARY:
             if (IS_TENSOR(left))
             {
                 if (IS_TENSOR(right))
-                    _push_stack(vm, _tensor_broadcastBinary(vm, AS_TENSOR(left), AS_TENSOR(right), 7));
+                    _push_stack(vm, _vm_tensorBroadcastBinary(vm, AS_TENSOR(left), AS_TENSOR(right), 7));
                 else if (is_numeric(right))
-                    _push_stack(vm, _tensor_scalarBinary(vm, AS_TENSOR(left), as_number(right), 7, FALSE));
+                    _push_stack(vm, _vm_tensorScalarBinary(vm, AS_TENSOR(left), as_number(right), 7, FALSE));
                 else
                     vm_error(vm, "Unsupported right operand for tensor [**].");
                 break;
             }
             if (IS_TENSOR(right) && is_numeric(left))
             {
-                _push_stack(vm, _tensor_scalarBinary(vm, AS_TENSOR(right), as_number(left), 7, TRUE));
+                _push_stack(vm, _vm_tensorScalarBinary(vm, AS_TENSOR(right), as_number(left), 7, TRUE));
                 break;
             }
             Value _left = TO_PRIM(vm, left, FALSE);
@@ -2868,8 +2921,17 @@ OP_BINARY:
             vm_errorf(vm, "Unsupported operand types for binary operator [%s].", op_names[op - 8]);
             break;
         }
-        case 14:
+        case 14: // @, .* (dot product)
         {
+            if (IS_TENSOR(left) || IS_TENSOR(right))
+            {
+                // vector . vector gives a number; matrices and mixed ranks use the matrix product
+                if (!IS_TENSOR(left) || !IS_TENSOR(right))
+                    vm_error(vm, "Dot product requires two tensors or two numeric lists.");
+                Value dot_args[2] = {left, right};
+                _push_stack(vm, tn_dot(vm, 2, dot_args));
+                break;
+            }
             if (!IS_LIST(left) || !IS_LIST(right))
                 vm_error(vm, "Dot product requires two numeric lists.");
             PiList *l_list = AS_LIST(left);
@@ -3932,7 +3994,7 @@ OP_GET_MEMBER:
         }
 
         if (IS_SLICE(index) &&
-            (OBJ_TYPE(container) == OBJ_LIST  ||
+            (OBJ_TYPE(container) == OBJ_LIST ||
              OBJ_TYPE(container) == OBJ_TUPLE ||
              OBJ_TYPE(container) == OBJ_STRING))
         {
@@ -3978,10 +4040,8 @@ OP_GET_MEMBER:
         case OBJ_TENSOR:
         {
             PiTensor *tensor = AS_TENSOR(container);
-            if (tensor->ndim == 0)
-                vm_error(vm, "Cannot index a scalar tensor.");
-            int row = get_index(as_number(index), tensor->shape[0]);
-            vm->stack[vm->sp - 1] = NEW_OBJ(_tensor_indexFirstDimension(vm, tensor, row));
+            Value indices[1] = {index};
+            vm->stack[vm->sp - 1] = tensor_getIndexed(vm, tensor, 1, indices);
             break;
         }
         case OBJ_LIST:
@@ -4069,107 +4129,7 @@ OP_TENSOR_GET:
         if (!IS_TENSOR(container))
             vm_error(vm, "N-dimensional indexing is only supported for tensors.");
 
-        PiTensor *tensor = AS_TENSOR(container);
-        if (ndim > tensor->ndim)
-            vm_error(vm, "Too many tensor indices.");
-
-        TensorSliceSpec specs[MAX_TENSOR_DIMS];
-        bool has_slice = FALSE;
-
-        for (int i = 0; i < tensor->ndim; i++)
-        {
-            if (i < ndim)
-            {
-                if (IS_SLICE(indices[i]))
-                {
-                    PiSlice *slice = AS_SLICE(indices[i]);
-                    if (slice->step == 0)
-                        vm_error(vm, "Tensor slice step cannot be zero.");
-                    specs[i].step = (int)slice->step;
-                    int sign = specs[i].step > 0 ? 1 : -1;
-                    specs[i].start = isinf(slice->start) ? (sign > 0 ? tensor->shape[i] : -1) : _tensor_sliceBound(tensor->shape[i], slice->start, sign);
-                    specs[i].end = isinf(slice->stop) ? (sign > 0 ? tensor->shape[i] : -1) : _tensor_sliceBound(tensor->shape[i], slice->stop, sign);
-                    specs[i].count = 0;
-                    for (int current = specs[i].start; sign * (specs[i].end - current) > 0; current += specs[i].step)
-                        specs[i].count++;
-                    has_slice = TRUE;
-                }
-                else
-                {
-                    if (!IS_NUM(indices[i]))
-                        vm_error(vm, "Tensor index must be a number.");
-                    specs[i].start = get_index((int)as_number(indices[i]), tensor->shape[i]);
-                    specs[i].end = specs[i].start + 1;
-                    specs[i].step = 1;
-                    specs[i].count = 1;
-                }
-            }
-            else
-            {
-                specs[i].start = 0;
-                specs[i].end = tensor->shape[i];
-                specs[i].step = 1;
-                specs[i].count = tensor->shape[i];
-                has_slice = TRUE;
-            }
-        }
-
-        if (!has_slice)
-        {
-            int coords[MAX_TENSOR_DIMS];
-            for (int i = 0; i < tensor->ndim; i++)
-                coords[i] = specs[i].start;
-            _push_stack(vm, _tensor_scalarValue(vm, tensor, coords));
-            VM_DISPATCH_SAFE();
-        }
-
-        int out_shape[MAX_TENSOR_DIMS], dim_map[MAX_TENSOR_DIMS];
-        int out_ndim = 0;
-        for (int i = 0; i < tensor->ndim; i++)
-        {
-            if (i >= ndim || IS_SLICE(indices[i]))
-            {
-                out_shape[out_ndim] = specs[i].count;
-                dim_map[out_ndim] = i;
-                out_ndim++;
-            }
-        }
-
-        if (out_ndim == 0)
-        {
-            int coords[MAX_TENSOR_DIMS];
-            for (int i = 0; i < tensor->ndim; i++)
-                coords[i] = specs[i].start;
-            _push_stack(vm, _tensor_scalarValue(vm, tensor, coords));
-            VM_DISPATCH_SAFE();
-        }
-
-        int out_strides[MAX_TENSOR_DIMS];
-        out_strides[out_ndim - 1] = 1;
-        for (int i = out_ndim - 2; i >= 0; i--)
-            out_strides[i] = out_strides[i + 1] * out_shape[i + 1];
-
-        PiTensor *result = (PiTensor *)add_obj(vm, new_tensor(out_ndim, out_shape, tensor->type));
-        int total = result->size;
-        int src_coords[MAX_TENSOR_DIMS];
-
-        for (int i = 0; i < tensor->ndim; i++)
-            if (i < ndim && !IS_SLICE(indices[i]))
-                src_coords[i] = specs[i].start;
-
-        for (int flat = 0; flat < total; flat++)
-        {
-            int remainder = flat;
-            for (int j = 0; j < out_ndim; j++)
-            {
-                int coord = remainder / out_strides[j];
-                remainder %= out_strides[j];
-                int src_dim = dim_map[j];
-                src_coords[src_dim] = specs[src_dim].start + coord * specs[src_dim].step;
-            }
-            tensor_setFlat(result, flat, tensor_get(tensor, src_coords));
-        }
-        _push_stack(vm, NEW_OBJ(result));
+        _push_stack(vm, tensor_getIndexed(vm, AS_TENSOR(container), ndim, indices));
         VM_DISPATCH_SAFE();
     }
 
@@ -4284,22 +4244,8 @@ OP_SET_MEMBER:
         case OBJ_TENSOR:
         {
             PiTensor *tensor = AS_TENSOR(container);
-            if (tensor->ndim != 2)
-                vm_error(vm, "Tensor row assignment requires a rank-2 tensor.");
-            int row = get_index(as_number(index), tensor->shape[0]);
-            if (IS_LIST(value))
-            {
-                PiList *src = AS_LIST(value);
-                if (!src->is_numeric || src->items->size != tensor->shape[1])
-                    vm_error(vm, "Tensor row assignment requires a numeric list of matching width.");
-                for (int col = 0; col < tensor->shape[1]; col++)
-                {
-                    int indices[2] = {row, col};
-                    tensor_set(tensor, indices, as_number(*(Value *)_list_getAt(src->items, col)));
-                }
-            }
-            else
-                vm_error(vm, "Tensor row assignment requires a list.");
+            Value indices[1] = {index};
+            tensor_setIndexed(vm, tensor, 1, indices, value);
             break;
         }
         case OBJ_LIST:
@@ -4357,139 +4303,7 @@ OP_TENSOR_SET:
         if (!IS_TENSOR(container))
             vm_error(vm, "N-dimensional assignment is only supported for tensors.");
 
-        PiTensor *tensor = AS_TENSOR(container);
-        if (ndim > tensor->ndim)
-            vm_error(vm, "Too many tensor indices.");
-
-        TensorSliceSpec specs[MAX_TENSOR_DIMS];
-        bool has_slice = FALSE;
-
-        for (int i = 0; i < tensor->ndim; i++)
-        {
-            if (i < ndim)
-            {
-                if (IS_SLICE(indices[i]))
-                {
-                    PiSlice *slice = AS_SLICE(indices[i]);
-                    if (slice->step == 0)
-                        vm_error(vm, "Tensor slice step cannot be zero.");
-                    specs[i].step = (int)slice->step;
-                    int sign = specs[i].step > 0 ? 1 : -1;
-                    specs[i].start = isinf(slice->start) ? (sign > 0 ? tensor->shape[i] : -1) : _tensor_sliceBound(tensor->shape[i], slice->start, sign);
-                    specs[i].end = isinf(slice->stop) ? (sign > 0 ? tensor->shape[i] : -1) : _tensor_sliceBound(tensor->shape[i], slice->stop, sign);
-                    specs[i].count = 0;
-                    for (int current = specs[i].start; sign * (specs[i].end - current) > 0; current += specs[i].step)
-                        specs[i].count++;
-                    has_slice = TRUE;
-                }
-                else
-                {
-                    if (!IS_NUM(indices[i]))
-                        vm_error(vm, "Tensor index must be a number.");
-                    specs[i].start = get_index((int)as_number(indices[i]), tensor->shape[i]);
-                    specs[i].end = specs[i].start + 1;
-                    specs[i].step = 1;
-                    specs[i].count = 1;
-                }
-            }
-            else
-            {
-                specs[i].start = 0;
-                specs[i].end = tensor->shape[i];
-                specs[i].step = 1;
-                specs[i].count = tensor->shape[i];
-                has_slice = TRUE;
-            }
-        }
-
-        if (!has_slice)
-        {
-            int coords[MAX_TENSOR_DIMS];
-            for (int i = 0; i < tensor->ndim; i++)
-                coords[i] = specs[i].start;
-            if (IS_NUM(assign_value))
-                tensor_set(tensor, coords, as_number(assign_value));
-            else if (IS_TENSOR(assign_value) && AS_TENSOR(assign_value)->size == 1)
-                tensor_set(tensor, coords, tensor_getFlat(AS_TENSOR(assign_value), 0));
-            else
-                vm_error(vm, "Tensor assignment requires a numeric value.");
-            _push_stack(vm, assign_value);
-            VM_DISPATCH_SAFE();
-        }
-
-        int out_shape[MAX_TENSOR_DIMS], dim_map[MAX_TENSOR_DIMS];
-        int out_ndim = 0;
-        for (int i = 0; i < tensor->ndim; i++)
-        {
-            if (i >= ndim || IS_SLICE(indices[i]))
-            {
-                out_shape[out_ndim] = specs[i].count;
-                dim_map[out_ndim] = i;
-                out_ndim++;
-            }
-        }
-
-        int out_strides[MAX_TENSOR_DIMS];
-        if (out_ndim > 0)
-        {
-            out_strides[out_ndim - 1] = 1;
-            for (int i = out_ndim - 2; i >= 0; i--)
-                out_strides[i] = out_strides[i + 1] * out_shape[i + 1];
-        }
-
-        int total = 1;
-        for (int i = 0; i < out_ndim; i++)
-            total *= out_shape[i];
-
-        bool scalar_assign = IS_NUM(assign_value) || (IS_TENSOR(assign_value) && AS_TENSOR(assign_value)->size == 1);
-        bool tensor_assign = IS_TENSOR(assign_value) && AS_TENSOR(assign_value)->size != 1;
-        bool list_assign = IS_LIST(assign_value) && AS_LIST(assign_value)->is_numeric && out_ndim == 1;
-
-        PiTensor *src_tensor = tensor_assign ? AS_TENSOR(assign_value) : NULL;
-        PiList *src_list = list_assign ? AS_LIST(assign_value) : NULL;
-
-        if (tensor_assign)
-        {
-            if (src_tensor->ndim != out_ndim)
-                vm_error(vm, "Assigned tensor shape does not match target tensor slice.");
-            for (int i = 0; i < out_ndim; i++)
-                if (src_tensor->shape[i] != out_shape[i])
-                    vm_error(vm, "Assigned tensor shape does not match target tensor slice.");
-        }
-        if (list_assign && LIST_SIZE(src_list->items) != total)
-            vm_error(vm, "Assigned list length does not match target tensor slice.");
-
-        int src_coords[MAX_TENSOR_DIMS];
-        for (int i = 0; i < tensor->ndim; i++)
-            if (i < ndim && !IS_SLICE(indices[i]))
-                src_coords[i] = specs[i].start;
-
-        for (int flat = 0; flat < total; flat++)
-        {
-            int remainder = flat;
-            for (int j = 0; j < out_ndim; j++)
-            {
-                int coord = remainder / out_strides[j];
-                remainder %= out_strides[j];
-                int src_dim = dim_map[j];
-                src_coords[src_dim] = specs[src_dim].start + coord * specs[src_dim].step;
-            }
-            double assign_num;
-            if (scalar_assign)
-                assign_num = IS_NUM(assign_value) ? as_number(assign_value) : tensor_getFlat(AS_TENSOR(assign_value), 0);
-            else if (tensor_assign)
-                assign_num = tensor_getFlat(src_tensor, flat);
-            else if (list_assign)
-            {
-                Value item = *(Value *)_list_getAt(src_list->items, flat);
-                if (!IS_NUM(item))
-                    vm_error(vm, "Assigned list must contain only numeric values.");
-                assign_num = as_number(item);
-            }
-            else
-                vm_error(vm, "Tensor slice assignment requires a numeric scalar, numeric list, or tensor.");
-            tensor_set(tensor, src_coords, assign_num);
-        }
+        tensor_setIndexed(vm, AS_TENSOR(container), ndim, indices, assign_value);
         _push_stack(vm, assign_value);
         VM_DISPATCH_SAFE();
     }

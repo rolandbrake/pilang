@@ -1,6 +1,7 @@
-import math.{exp, logE, sqrt}
+import math.{logE, sqrt}
 import random.{seed, uniform}
 import tensor:t
+import tensor.nn.{conv2d, avgpool2d, dense, train_classifierHead}
 
 
 // Forward-only LeNet-5 implementation for 32x32 grayscale images.
@@ -19,7 +20,7 @@ import tensor:t
 // tanh computed from scratch using the identity tanh(x) = (e^2x - 1) / (e^2x + 1).
 // Reusing e2x avoids calling exp() twice.
 fun tanh(x) {
-    let e2x = exp(x * 2)
+    let e2x = t.exp(x * 2)
     return (e2x - 1) / (e2x + 1)
 }
 
@@ -37,99 +38,78 @@ fun activate(kind, x) {
 // Numerically stable softmax: subtract the maximum logit before exponentiating
 // so the largest value becomes e^0 = 1, preventing overflow.
 fun softmax(xs) {
-    let max_x = xs[0]
-
-    for i in range(1, #xs)
+    let max_x = xs[0], n = t.shape(xs)[0]
+    for i in range(1, n)
         if xs[i] > max_x
             max_x = xs[i]
-
-    let exps = []
-    let total = 0, v
-
-    for x in xs {
-        v = exp(x - max_x)
-        exps += v
-        total += v
+    let out = t.zeros(n), total = 0
+    for i in range(n) {
+        out[i] = t.exp(xs[i] - max_x)
+        total += out[i]
     }
-
-    // Divide each exp by the sum to get a proper probability distribution.
-    return [v / total : v in exps]
-}
-
-
-// Return the index of the highest value — the model's class prediction.
-fun argmax(xs) {
-    let best_i = 0
-    let best_v = xs[0]
-
-    for i in range(1, #xs) {
-        if xs[i] > best_v {
-            best_i = i
-            best_v = xs[i]
-        }
-    }
-
-    return best_i
-}
-
-
-fun cross_entropy(probs, label) {
-    let p = probs[label]
-
-    if p < 0.000000001
-        p = 0.000000001
-
-    return -logE(p)
-}
-
-
-// Collapse a 1-D, 2-D, or 3-D tensor into a plain list.
-// Used after C5 to turn the 120x1x1 feature map into a 120-element vector
-// before the dense layers.
-fun flatten(x) {
-    let shape = t.shape(x)
-    let out = []
-
-    if #shape == 1 {
-        for i in range(shape[0])
-            out += x[i]
-    } else if #shape == 2 {
-        for y in range(shape[0])
-            for z in range(shape[1])
-                out += x[y, z]
-    } else if #shape == 3 {
-        // Iterate channels outermost so the flat order is C, H, W —
-        // consistent with how Conv2D stores its output.
-        for c in range(shape[0])
-            for y in range(shape[1])
-                for z in range(shape[2])
-                    out += x[c, y, z]
-    }
-
+    for i in range(n)
+        out[i] /= total
     return out
 }
 
-
-// Produce a list of uniformly sampled weights in [-scale, scale].
-fun random_vector(size, scale) {
-    return [uniform(-scale, scale) : _ in range(size)]
+fun argmax(xs) {
+    let best = 0, n = t.shape(xs)[0]
+    for i in range(1, n)
+        if xs[i] > xs[best]
+            best = i
+    return best
 }
 
+fun cross_entropy(probs, label) {
+    let p = probs[label]
+    if p < 0.000000001
+        p = 0.000000001
+    return -logE(p)
+}
 
-// Produce a 4-D weight tensor of shape (out_channels, in_channels, K, K)
-// with entries sampled uniformly from [-scale, scale].
+fun flatten(x) {
+    let shape = t.shape(x), n = 1
+    for d in shape
+        n *= d
+    let out = t.zeros(n), i = 0
+    if #shape == 1 {
+        for j in range(n)
+            out[j] = x[j]
+    } else if #shape == 2 {
+        for y in range(shape[0])
+            for z in range(shape[1]) {
+                out[i] = x[y, z]
+                i += 1
+            }
+    } else if #shape == 3 {
+        for c in range(shape[0])
+            for y in range(shape[1])
+                for z in range(shape[2]) {
+                    out[i] = x[c, y, z]
+                    i += 1
+                }
+    } else {
+        assert(false, "flatten expects 1D, 2D or 3D")
+    }
+    return out
+}
+
+fun random_vector(size, scale) {
+    let out = t.zeros(size)
+    for i in range(size)
+        out[i] = uniform(-scale, scale)
+    return out
+}
+
 fun random_tensor4(out_channels, in_channels, kernel_size, scale) {
     let weights = t.zeros(out_channels, in_channels, kernel_size, kernel_size)
-
     for oc in range(out_channels)
         for ic in range(in_channels)
             for ky in range(kernel_size)
                 for kx in range(kernel_size)
                     weights[oc, ic, ky, kx] = uniform(-scale, scale)
-
     return weights
 }
-
 
 // 2-D convolutional layer with optional activation.
 // No padding is applied, so each spatial dimension shrinks by (kernel_size - 1).
@@ -149,8 +129,8 @@ class Conv2D {
         this.bias = random_vector(out_channels, scale)
     }
 
-    call(x) {
-        return t.conv2d(x, this.weights, this.bias, this.activation)
+    call(x) {        
+        return conv2d(x, this.weights, this.bias, this.activation)
     }
 
     // Expose weight tensor and bias vector for a future optimiser to iterate over.
@@ -176,7 +156,7 @@ class AvgPool2D {
     }
 
     call(x) {
-        return t.avgpool2d(x, this.kernel_size, this.stride)
+        return avgpool2d(x, this.kernel_size, this.stride)
     }
 
     // Pooling has no learnable parameters.
@@ -209,8 +189,8 @@ class Dense {
                 this.weights[o, i] = uniform(-scale, scale)
     }
 
-    call(x) {
-        return t.dense(x, this.weights, this.bias, this.activation)
+    call(x) {           
+        return dense(x, this.weights, this.bias, this.activation)
     }
 
     parameters() {
@@ -239,12 +219,12 @@ class LeNet5 {
         this.output = Dense(84, num_classes, nil)  // 84 -> num_classes (linear, softmax applied later)
     }
 
-    features(x) {
-        x = this.c1(x)
+    features(x) {             
+        x = this.c1(x)        
         x = this.s2(x)
         x = this.c3(x)
         x = this.s4(x)
-        x = this.c5(x)
+        x = this.c5(x)        
 
         return flatten(x)   // 120x1x1 -> [120]
     }
@@ -261,8 +241,8 @@ class LeNet5 {
     }
 
     // Full forward pass returning a probability distribution over classes.
-    call(x) {
-        return softmax(this.logits(x))
+    call(x) {                  
+        return softmax(this.logits(x))             
     }
 
     // Convenience: run inference and return the most likely class index.
@@ -279,7 +259,7 @@ class LeNet5 {
     }
 
     train_classifierFeatures(features, label, learning_rate = 0.01) {
-        return t.train_classifierHead(
+        return train_classifierHead(
             features,
             this.f6.weights,
             this.f6.bias,
@@ -335,7 +315,7 @@ fun demo_image() {
 
 // Build a model with default weights, run it on the synthetic image,
 // and print the output distribution and winning class.
-fun demo() {
+fun demo() {    
     let model = LeNet5()
     let x = demo_image()
     let probs = model(x)

@@ -62,15 +62,6 @@ static int _clamp_int(int value, int lo, int hi)
     return value;
 }
 
-static PiChart *_chart_from(VM *vm, Value v0)
-{
-    if (IS_CHART(v0))
-        return AS_CHART(v0);
-    if (IS_CONTEXT(v0))
-        return (PiChart *)add_obj(vm, new_chart(AS_CONTEXT(v0)));
-    return NULL;
-}
-
 /* The renderer stores line data as lists; accept 1D tensors at the API edge. */
 static Value _plot_numericList(VM *vm, Value value)
 {
@@ -1887,10 +1878,9 @@ static void _draw_imshowTensor2D(DrawContext *dc, PiTensor *M,
         SDL_SetRenderDrawBlendMode(dc->r, SDL_BLENDMODE_NONE);
     }
 
-    int color_bar_width = width < 160 ? 18 : 25;
-    int color_bar_x = border_right + (width < 160 ? 8 : 15);
-    _draw_colorBar(dc->r, dc->chart, zmin, zmax, dc->W, dc->H, dc->margin,
-                   color_bar_x, border_top, border_bottom, color_bar_width);
+    //TODO: check this code in the future
+    // _draw_colorBar(dc->r, dc->chart, zmin, zmax, dc->W, dc->H, dc->margin,
+    //                color_bar_x, border_top, border_bottom, color_bar_width);
 }
 
 static void _draw_imshowTensorImage(DrawContext *dc, PiTensor *M,

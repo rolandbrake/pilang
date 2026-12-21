@@ -271,6 +271,9 @@ Compiler *init_compiler()
     comp->is_repl = FALSE;
     comp->source_name = NULL;
 
+    comp->current_line = 1;
+    comp->current_col = 1;
+
     _stack_push(comp->contexts, &comp->current);
 
     return comp;
@@ -816,7 +819,9 @@ void pop_function(Compiler *comp, int params)
         {
             Upvalue *upvalue = (Upvalue *)_list_getAt(upvalues, i);
             int index = store_const(comp, NEW_NUM(upvalue->index));
-            emit_16u(comp, OP_LOAD_CONST, itos(upvalue->index), index);
+            char upvalue_descr[12];
+            snprintf(upvalue_descr, sizeof(upvalue_descr), "%d", upvalue->index);
+            emit_16u(comp, OP_LOAD_CONST, upvalue_descr, index);
             index = store_const(comp, NEW_BOOL(upvalue->is_local));
             emit_16u(comp, OP_LOAD_CONST, upvalue->is_local ? "true" : "false", index);
         }

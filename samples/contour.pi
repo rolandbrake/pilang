@@ -1,12 +1,12 @@
 import draw
 import plot
-import tensor
+import tensor:t
 import math.{sin, cos}
 
-let ctx = draw.canvas(720, 520, "Contour Plot")
-let chart = plot.chart(ctx)
+ctx = draw.canvas(520, 520, "Contour Plot")
+chart = plot.chart(ctx)
 
-let z = tensor.zeros([50, 50])
+z = t.zeros([50, 50])
 
 for r in 0..50 {
     for c in 0..50 {

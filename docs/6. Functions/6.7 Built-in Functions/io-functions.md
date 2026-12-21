@@ -25,9 +25,9 @@ and other Unicode symbols can be printed directly when your source file is
 saved as UTF-8.
 
 ```swift
-println("hebrew: שלום עולם")
-println("greek: αβγ ΔΩ")
-println("emoji: 😀 🚀 ✨")
+println("hebrew: ×©×œ×•× ×¢×•×œ×")
+println("greek: Î±Î²Î³ Î”Î©")
+println("emoji: ðŸ˜€ ðŸš€ âœ¨")
 ```
 
 ```swift

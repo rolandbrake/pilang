@@ -471,13 +471,13 @@ Value im_img2tensor(VM *vm, int argc, Value *argv)
 
             int base = ((y * w) + x) * channels;
             if (channels >= 1)
-                tensor->data.f64[base + 0] = normalize ? (double)r / 255.0 : (double)r;
+                tensor_setFlat(tensor, base + 0, normalize ? (double)r / 255.0 : (double)r);
             if (channels >= 2)
-                tensor->data.f64[base + 1] = normalize ? (double)g / 255.0 : (double)g;
+                tensor_setFlat(tensor, base + 1, normalize ? (double)g / 255.0 : (double)g);
             if (channels >= 3)
-                tensor->data.f64[base + 2] = normalize ? (double)b / 255.0 : (double)b;
+                tensor_setFlat(tensor, base + 2, normalize ? (double)b / 255.0 : (double)b);
             if (channels >= 4)
-                tensor->data.f64[base + 3] = normalize ? (double)a / 255.0 : (double)a;
+                tensor_setFlat(tensor, base + 3, normalize ? (double)a / 255.0 : (double)a);
         }
     }
 
@@ -528,7 +528,7 @@ Value im_tensor2img(VM *vm, int argc, Value *argv)
         double maxv = 0.0;
         for (int i = 0; i < t->size; i++)
         {
-            double v = fabs(t->data.f64[i]);
+            double v = fabs(tensor_getFlat(t, i));
             if (v > maxv)
                 maxv = v;
         }
@@ -551,13 +551,13 @@ Value im_tensor2img(VM *vm, int argc, Value *argv)
             int base = ((y * w) + x) * channels;
             double vr = 0, vg = 0, vb = 0, va = 255.0;
             if (channels >= 1)
-                vr = t->data.f64[base + 0] * scale;
+                vr = tensor_getFlat(t, base + 0) * scale;
             if (channels >= 2)
-                vg = t->data.f64[base + 1] * scale;
+                vg = tensor_getFlat(t, base + 1) * scale;
             if (channels >= 3)
-                vb = t->data.f64[base + 2] * scale;
+                vb = tensor_getFlat(t, base + 2) * scale;
             if (channels >= 4)
-                va = t->data.f64[base + 3] * scale;
+                va = tensor_getFlat(t, base + 3) * scale;
 
             int r = (int)fmin(fmax(vr, 0.0), 255.0);
             int g = (int)fmin(fmax(vg, 0.0), 255.0);

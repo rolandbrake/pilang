@@ -7,7 +7,7 @@
 #include "pi_col.h"
 #include "pi_obj.h"
 #include "pi_func.h"
-#include "pi_tensor.h"
+#include "tensor/pi_tensor.h"
 #include "pi_plot3d.h"
 #include "pi_draw.h"
 #include "pi_plot.h"
@@ -90,10 +90,12 @@ static NativeMethod native_methods[] = {
     {OBJ_TENSOR, "shape", tn_shape},
     {OBJ_TENSOR, "ndim", tn_ndim},
     {OBJ_TENSOR, "size", tn_size},
+    {OBJ_TENSOR, "item", tn_item},
+    {OBJ_TENSOR, "tolist", tn_tolist},
     {OBJ_TENSOR, "reshape", tn_reshape},
     {OBJ_TENSOR, "slice", tn_slice},
     {OBJ_TENSOR, "concat", tn_concat},
-    {OBJ_TENSOR, "transpose", tn_transpose},
+    {OBJ_TENSOR, "tran", tn_tran},
     {OBJ_TENSOR, "flatten", tn_flatten},
     {OBJ_TENSOR, "expand_dims", tn_expandDims},
     {OBJ_TENSOR, "expandDims", tn_expandDims},
@@ -117,8 +119,8 @@ static NativeMethod native_methods[] = {
     {OBJ_TENSOR, "clip", tn_clip},
     {OBJ_TENSOR, "sign", tn_sign},
     {OBJ_TENSOR, "apply", tn_apply},
+    {OBJ_TENSOR, "map", tn_apply},
     {OBJ_TENSOR, "matmult", tn_matmult},
-    {OBJ_TENSOR, "matmul", tn_matmult},
     {OBJ_TENSOR, "dot", tn_dot},
     {OBJ_TENSOR, "cross", tn_cross},
     {OBJ_TENSOR, "solve", tn_solve},
@@ -242,18 +244,18 @@ NativeMethod *pi_nativeMethodFor(ObjectType type, const char *name)
         break;
     case OBJ_TENSOR:
         first = 69;
-        last = 131;
+        last = 133;
         break;
     case OBJ_CONTEXT:
-        first = 131;
-        last = 154;
+        first = 133;
+        last = 156;
         break;
     case OBJ_CHART3D:
-        first = 154;
-        last = 166;
+        first = 156;
+        last = 168;
         break;
     case OBJ_CHART:
-        first = 166;
+        first = 168;
         break;
     default:
         return NULL;

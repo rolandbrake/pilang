@@ -64,7 +64,7 @@ Value *new_native(const char *name, NativeFunc func)
     val->data.object = (Object *)malloc(sizeof(Function));
 
     val->data.object->type = OBJ_FUN;
-    
+
     val->data.object->is_marked = TRUE;
     val->data.object->in_gcList = FALSE;
     val->data.object->gc_color = GC_WHITE;
@@ -113,25 +113,16 @@ Value *new_native(const char *name, NativeFunc func)
 Value call_func(VM *vm, Function *function, size_t argc, Value *argv, Value kw_args)
 {
 
-    // Native fast path
     if (FUNC_HAS_FLAG(function, FUNC_NATIVE))
     {
-        Object *prev_function = vm->function;
+        Object *prev_native = vm->active_native;
         Value prev_kwargs = vm->_kw_args;
 
-        vm->function = (Object *)function;
+        vm->active_native = (Object *)function;
         vm->_kw_args = kw_args;
 
-        /* Bound native methods receive the instance as argv[0]. */
         if (FUNC_HAS_FLAG(function, FUNC_METHOD) && function->instance != NULL)
         {
-            /*
-             * Methods such as list.push() are commonly called in tight loops.
-             * Do not make each call pay for a heap allocation merely to prepend
-             * the bound instance.  Eight arguments is also the VM call site's
-             * inline-argument capacity; larger, uncommon calls keep the heap
-             * fallback.
-             */
             Value inline_argv[9];
             Value *method_argv = argc <= 8
                                      ? inline_argv
@@ -148,13 +139,13 @@ Value call_func(VM *vm, Function *function, size_t argc, Value *argv, Value kw_a
                 free(method_argv);
 
             vm->_kw_args = prev_kwargs;
-            vm->function = prev_function;
+            vm->active_native = prev_native;
             return result;
         }
 
         Value result = function->native(vm, argc, argv);
         vm->_kw_args = prev_kwargs;
-        vm->function = prev_function;
+        vm->active_native = prev_native;
         return result;
     }
 
@@ -332,7 +323,21 @@ Value call_func(VM *vm, Function *function, size_t argc, Value *argv, Value kw_a
 
 execute:
     // Execute callee
-    vm_run(vm);
+    {
+        /* vm->error_pc is the offset of the call that is currently running in
+         * the caller's code. The callee overwrites it with offsets from its own
+         * code (and runs with its own line table), so keep the caller's value
+         * and restore it afterwards. A native such as map() that reports an
+         * error after its callback returns then still points at the right line.
+         * Inside the callee, start from its first instruction instead of
+         * inheriting an offset that belongs to the caller. */
+        int saved_error_pc = vm->error_pc;
+        vm->error_pc = 0;
+
+        vm_run(vm);
+
+        vm->error_pc = saved_error_pc;
+    }
 
     /* Return value sits on top of stack after vm_run() returns. */
     if (vm->sp <= 0)

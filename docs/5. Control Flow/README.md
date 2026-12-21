@@ -1,4 +1,4 @@
-﻿# 5. Control Flow
+# 5. Control Flow
 
 ## Sections
 - [5.1 If / Else / Elif](5.1-if-else-elif.md)

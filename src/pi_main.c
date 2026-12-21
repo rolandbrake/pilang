@@ -1210,31 +1210,6 @@ static bool _file_exists(const char *filename)
     return TRUE;
 }
 
-static char *_quote_arg(const char *arg)
-{
-    size_t extra = 2;
-    for (const char *p = arg; *p; p++)
-        if (*p == '"')
-            extra++;
-
-    size_t len = strlen(arg);
-    char *quoted = malloc(len + extra + 1);
-    if (!quoted)
-        return NULL;
-
-    char *out = quoted;
-    *out++ = '"';
-    for (const char *p = arg; *p; p++)
-    {
-        if (*p == '"')
-            *out++ = '\\';
-        *out++ = *p;
-    }
-    *out++ = '"';
-    *out = '\0';
-    return quoted;
-}
-
 static char *_utils_ToolPath(void)
 {
 #ifdef _WIN32

@@ -505,7 +505,7 @@ println("[Command] after undo:", editor.text)
 //     interpreter that uses the representation.
 // -----------------------------------------------------------------------------
 
-// Mini arithmetic expression interpreter: handles number literals, +, *.
+// Mini arithmetic expression interpreter: handles number literals, +, .*
 
 class NumberExpr {
     constructor(value) { this.value = value }

@@ -9,7 +9,6 @@
 #include "pi_time.h"    // Time functions
 #include "pi_col.h"     // Color functions
 #include "pi_func.h"    // Function functions
-#include "pi_tensor.h"  // Tensor functions
 #include "pi_type.h"    // Type functions
 #include "pi_obj.h"     // Object functions
 #include "pi_random.h"  // Random functions
@@ -71,6 +70,11 @@ extern BuiltinModule module_draw;   // draw: 2D canvas (pixel, line, rect, circl
 extern BuiltinModule module_plot;   // plot: 2D plotting (plot, scatter, bar, show, …)
 extern BuiltinModule module_plot3d; // plot3d: 3D plotting (surface, mesh, wireframe, …)
 extern BuiltinModule module_tensor; // tensor: Tensor operations (zeros, ones, shape, …)
+extern BuiltinModule module_tensorNN;
+extern BuiltinModule module_tensorMath;
+extern BuiltinModule module_tensorRandom;
+extern BuiltinModule module_tensorLinalg;
+extern BuiltinModule module_tensorStats;
 extern BuiltinModule module_netSocket;
 extern BuiltinModule module_image;        // image: Image loading and manipulation
 extern BuiltinModule module_imageFilters; // image.filters: Convolution, blur, edge detection, …

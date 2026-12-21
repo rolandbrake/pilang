@@ -36,6 +36,7 @@ CORE_SRCS := \
 	src/pi_string.c \
 	src/pi_value.c \
 	src/pi_object.c \
+	src/pi_tensor.c \
 	src/pi_class.c \
 	src/pi_compiler.c \
 	src/pi_parser.c \
@@ -58,7 +59,15 @@ COMMON_BUILTIN_SRCS := \
 	builtin/pi_sys.c \
 	builtin/pi_col.c \
 	builtin/pi_func.c \
-	builtin/pi_tensor.c \
+	builtin/tensor/pi_tensor.c \
+	builtin/tensor/tn_create.c \
+	builtin/tensor/tn_shape.c \
+	builtin/tensor/tn_math.c \
+	builtin/tensor/tn_nn.c \
+	builtin/tensor/tn_random.c \
+	builtin/tensor/tn_linalg.c \
+	builtin/tensor/tn_reduce.c \
+	builtin/tensor/tn_stats.c \
 	builtin/pi_type.c \
 	builtin/pi_random.c \
 	builtin/pi_lang.c \
@@ -89,7 +98,7 @@ NATIVE_SRCS := $(CORE_SRCS) $(COMMON_BUILTIN_SRCS) $(NATIVE_EXTRA_SRCS)
 WEB_SRCS := $(CORE_SRCS) $(COMMON_BUILTIN_SRCS) \
 	builtin/pi_draw.c builtin/pi_plot.c builtin/pi_plot3d.c $(IMAGE_SRCS) $(AUDIO_SRCS)
 
-CSTD ?= -std=c99
+CSTD ?= -std=c23
 # WARNINGS ?= -Wall -Wextra
 
 CPPFLAGS ?= -I.

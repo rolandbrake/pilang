@@ -1,13 +1,13 @@
 import draw
 import plot3d
-import tensor
+import tensor:t
 import math.{exp, sqrt}
 
 ctx = draw.canvas(600, 560, "Volcano")
 chart = plot3d.chart(ctx)
 
 size = 64
-z = tensor.zeros([size, size])
+z = t.zeros([size, size])
 
 for r in 0..size {
     for c in 0..size {

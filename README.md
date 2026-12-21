@@ -208,12 +208,13 @@ println(Vec2(2, 3) + Vec2(4, 1))
 
 ```swift
 import tensor:t
+import tensor.math.{matmult}
 
-x = t.from([[1, 2], [3, 4]])
+x = t.tensor([[1, 2], [3, 4]])
 w = t.eye(2, 2)
 
 println(t.shape(x))
-println(t.matmult(x, w))
+println(matmult(x, w))
 println(t.mean(x))
 ```
 
@@ -348,7 +349,7 @@ This creates `app.px` beside `app.pi`. A `.px` contains Pilang bytecode and is
 run by the Pilang runtime; it is not a standalone Windows `.exe`. When an
 adjacent `.px` is valid, normal source execution uses it automatically and
 rebuilds it when a source module changes. See the
-[PX project format](docs/12.%20Advanced%20Topics/12.6-px-file-format.md) for
+[PX project format](docs/13.%20Advanced%20Topics/13.6-px-file-format.md) for
 details.
 
 Show available commands:
@@ -412,12 +413,12 @@ Start with the [documentation index](docs/README.md), then explore:
 - [Data types](docs/3.%20Data%20Types/README.md)
 - [Functions](docs/6.%20Functions/README.md)
 - [Objects and classes](docs/7.%20Objects%20and%20Classes/README.md)
-- [Modules](docs/8.%20Modules/README.md)
-- [Audio](docs/8.%20Modules/8.4%20Built-in%20Modules/audio.md)
-- [2D plotting](docs/8.%20Modules/8.4%20Built-in%20Modules/plot.md)
-- [3D plotting](docs/8.%20Modules/8.4%20Built-in%20Modules/plot3d.md)
-- [Image processing](docs/8.%20Modules/8.4%20Built-in%20Modules/image.md)
-- [Examples](docs/13.%20Examples/README.md)
+- [Modules](docs/14.%20Examples/README.md)
+- [Audio](docs/9.%20Modules/9.4%20Built-in%20Modules/audio.md)
+- [2D plotting](docs/9.%20Modules/9.4%20Built-in%20Modules/plot.md)
+- [3D plotting](docs/9.%20Modules/9.4%20Built-in%20Modules/plot3d.md)
+- [Image processing](docs/9.%20Modules/9.4%20Built-in%20Modules/image.md)
+- [Examples](docs/14.%20Examples/README.md)
 
 ## Testing
 

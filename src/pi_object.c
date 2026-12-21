@@ -99,168 +99,6 @@ Object *new_list(List *items)
     return (Object *)list;
 }
 
-static int _tensor_elemSize(TensorType type)
-{
-    switch (type)
-    {
-    case TN_FLOAT32:
-        return sizeof(float);
-    case TN_FLOAT64:
-        return sizeof(double);
-    case TN_INT32:
-        return sizeof(int32_t);
-    case TN_INT64:
-        return sizeof(int64_t);
-    }
-    return sizeof(double);
-}
-
-/* Shared constructor used by both zero-init and uninit paths. */
-static Object *_new_tensorWithInit(int ndim, int *shape, TensorType type, bool zero_initialize)
-{
-    if (ndim < 0 || ndim > MAX_TENSOR_DIMS)
-        error("[new_tensor] Invalid tensor rank.");
-
-    PiTensor *tensor = CREATE_OBJ(PiTensor, OBJ_TENSOR);
-    tensor->type = type;
-    tensor->ndim = ndim;
-    tensor->size = 1;
-    tensor->current = 0;
-    tensor->base = NULL;
-    tensor->offset = 0;
-    tensor->is_dense = 1;
-    tensor->is_view = 0;
-
-    size_t shape_count = ndim > 0 ? (size_t)ndim : 1;
-    
-    tensor->shape   = malloc(sizeof(int) * shape_count);
-    tensor->strides = malloc(sizeof(int) * shape_count);
-    if (!tensor->shape || !tensor->strides)
-        error("[new_tensor] Memory allocation failed.");
-
-    /* Compute total element count, checking for overflow. */
-    size_t elem_count = 1;
-    for (int i = 0; i < ndim; i++)
-    {
-        if (shape[i] < 0)
-            error("[new_tensor] Tensor shape dimensions must be non-negative.");
-        if (shape[i] != 0 && elem_count > (size_t)INT_MAX / (size_t)shape[i])
-            error("[new_tensor] Tensor is too large: element count exceeds runtime limit.");
-        tensor->shape[i] = shape[i];
-        elem_count *= (size_t)shape[i];
-    }
-    tensor->size = (int)elem_count;
-
-    /* Row-major (C-order) strides. */
-    size_t stride = 1;
-    for (int i = ndim - 1; i >= 0; i--)
-    {
-        if (stride > (size_t)INT_MAX)
-            error("[new_tensor] Tensor strides exceed runtime limit.");
-        tensor->strides[i] = (int)stride;
-        stride *= (size_t)shape[i];
-    }
-
-    size_t elem_size = (size_t)_tensor_elemSize(type);
-    if (elem_count != 0 && elem_size > SIZE_MAX / elem_count)
-        error("[new_tensor] Tensor data allocation size overflow.");
-
-    if (elem_count == 0)
-        tensor->data.f64 = NULL;
-    else if (zero_initialize)
-        tensor->data.f64 = calloc(elem_count, elem_size);
-    else
-        tensor->data.f64 = malloc(elem_count * elem_size);
-
-    if (elem_count != 0 && !tensor->data.f64)
-        error("[new_tensor] Data allocation failed.");
-
-    return (Object *)tensor;
-}
-
-Object *new_tensor(int ndim, int *shape, TensorType type)
-{
-    return _new_tensorWithInit(ndim, shape, type, TRUE);
-}
-
-Object *new_tensorUninit(int ndim, int *shape, TensorType type)
-{
-    return _new_tensorWithInit(ndim, shape, type, FALSE);
-}
-
-static int _tensor_offset(PiTensor *tensor, int *indices)
-{
-    int offset = 0;
-    for (int i = 0; i < tensor->ndim; i++)
-        offset += get_index(indices[i], tensor->shape[i]) * tensor->strides[i];
-    return offset;
-}
-
-double tensor_getFlat(PiTensor *tensor, int index)
-{
-    switch (tensor->type)
-    {
-    case TN_FLOAT32:
-        return ((float *)tensor->data.raw)[index];
-    case TN_FLOAT64:
-        return tensor->data.f64[index];
-    case TN_INT32:
-        return tensor->data.i32[index];
-    case TN_INT64:
-        return (double)tensor->data.i64[index];
-    }
-    return 0.0;
-}
-
-void tensor_setFlat(PiTensor *tensor, int index, double value)
-{
-    switch (tensor->type)
-    {
-    case TN_FLOAT32:
-        ((float *)tensor->data.raw)[index] = (float)value;
-        break;
-    case TN_FLOAT64:
-        tensor->data.f64[index] = value;
-        break;
-    case TN_INT32:
-        tensor->data.i32[index] = (int32_t)value;
-        break;
-    case TN_INT64:
-        tensor->data.i64[index] = (int64_t)value;
-        break;
-    }
-}
-
-double tensor_get(PiTensor *tensor, int *indices)
-{
-    return tensor_getFlat(tensor, _tensor_offset(tensor, indices));
-}
-
-void tensor_set(PiTensor *tensor, int *indices, double value)
-{
-    tensor_setFlat(tensor, _tensor_offset(tensor, indices), value);
-}
-
-Object *tensor_rowAsList(PiTensor *tensor, int row)
-{
-    List *items = list_create(sizeof(Value));
-    if (tensor->ndim == 0)
-        return new_list(items);
-
-    int row_size = tensor->size / tensor->shape[0];
-    int start = get_index(row, tensor->shape[0]) * row_size;
-
-    for (int i = 0; i < row_size; i++)
-    {
-        Value value = NEW_NUM(tensor_getFlat(tensor, start + i));
-        _list_add(items, &value);
-    }
-
-    PiList *list = (PiList *)new_list(items);
-    list->is_numeric = TRUE;
-    return (Object *)list;
-}
-
 Object *new_map(HT_Table *table)
 {
     PiMap *map = CREATE_OBJ(PiMap, OBJ_MAP);
@@ -787,7 +625,7 @@ void iter_reset(Object *col)
         ((PiList *)col)->current = 0;
         break;
     case OBJ_TENSOR:
-        ((PiTensor *)col)->current = 0;
+        tensor_iterReset((PiTensor *)col);
         break;
     case OBJ_STRING:
         ((PiString *)col)->current = 0;
@@ -826,7 +664,7 @@ bool iter_hasNext(Object *col)
     case OBJ_TENSOR:
     {
         PiTensor *t = (PiTensor *)col;
-        return t->ndim > 0 && t->current < t->shape[0];
+        return tensor_iterHasNext(t);
     }
     case OBJ_STRING:
     {
@@ -869,14 +707,7 @@ Value iter_next(Object *col)
         return *(Value *)_list_getAt(list->items, list->current++);
     }
     case OBJ_TENSOR:
-    {
-        PiTensor *tensor = (PiTensor *)col;
-        if (tensor->ndim == 1)
-        {
-            return NEW_NUM(tensor_getFlat(tensor, tensor->current++));
-        }
-        return NEW_OBJ(tensor_rowAsList(tensor, tensor->current++));
-    }
+        return tensor_iterNext((PiTensor *)col);
     case OBJ_STRING:
     {
         PiString *str = (PiString *)col;

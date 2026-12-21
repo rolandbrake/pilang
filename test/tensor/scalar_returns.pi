@@ -1,0 +1,35 @@
+import tensor:t
+import tensor.{tensor, sum, mean, min, max, prod, argmax, argmin, any, all, reduce, variance, std, median, is_tensor, is_scalar, tolist}
+import tensor.math.{dot, trace}
+import tensor.random.{choice}
+import tensor.linalg.{det, norm, rank}
+import tensor.stats.{percentile, mode, cov, corrcoef}
+
+values = tensor([1, 2, 3])
+matrix = tensor([[1, 2], [3, 4]])
+
+assert(t.float32 == 0 && t.float64 == 1 && t.int32 == 2 && t.int64 == 3 && t.bool == 4,
+       "tensor should expose integer dtype constants")
+
+assert(is_tensor(sum(values)) && is_scalar(sum(values)),
+       "full sum should return a rank-0 tensor")
+assert(is_scalar(mean(values)) && is_scalar(min(values)) && is_scalar(max(values)) &&
+       is_scalar(prod(values)) && is_scalar(argmax(values)) && is_scalar(argmin(values)),
+       "numeric reductions should return rank-0 tensors")
+assert(is_scalar(any(tensor([0, 1]))) && is_scalar(all(tensor([1, 1]))) &&
+       is_scalar(variance(values)) && is_scalar(std(values)) && is_scalar(median(values)),
+       "boolean and statistical reductions should return rank-0 tensors")
+assert(is_scalar(reduce(values, "sum")),
+       "named reduce should return a rank-0 tensor")
+assert(is_scalar(percentile(values, 50)) && is_scalar(mode(tensor([1, 2, 2]))),
+       "full statistics reductions should return rank-0 tensors")
+assert(is_scalar(dot(values, values)) && is_scalar(trace(matrix)),
+       "scalar product results should be rank-0 tensors")
+assert(t.math.matmult(matrix, matrix)[0, 0] == 7,
+       "matrix operations should be available from tensor.math")
+assert(is_scalar(det(matrix)) && is_scalar(norm(values)) && is_scalar(rank(matrix)),
+       "scalar linear algebra results should be rank-0 tensors")
+assert(is_scalar(cov(values, values)) && is_scalar(corrcoef(values, values)),
+       "scalar covariance and correlation should be rank-0 tensors")
+assert(is_scalar(choice(values)), "choice should return a rank-0 tensor")
+assert(tolist(sum(values)) == 6, "tolist should extract a rank-0 tensor value")

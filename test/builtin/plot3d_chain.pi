@@ -1,9 +1,9 @@
 import draw.{canvas, close}
 import plot3d
-import tensor
+import tensor:t
 
 let ctx = canvas(160, 120, "Surface Plot - Ripple")
-let z = tensor.ones(2, 2)
+let z = t.ones(2, 2)
 let chart = ctx.chart()
 
 chart.surface(z)

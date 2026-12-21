@@ -1,13 +1,13 @@
 import draw
 import plot3d
-import tensor
+import tensor:t
 import math.{sin, cos, sqrt, exp}
 
 let ctx = draw.canvas(600, 600, "Surface Plot - Ripple")
 let chart = plot3d.chart(ctx)
 
 let size = 56
-let z = tensor.zeros([size, size])
+let z = t.zeros([size, size])
 
 for r in 0..size {
     for c in 0..size {

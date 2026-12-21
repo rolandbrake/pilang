@@ -1,85 +1,63 @@
 # Tensor Functions
 
-Tensor helpers are exported by the `tensor` module. Import it before calling
-module functions.
+The `tensor` module exposes common tensor creation, shape, elementwise, and
+reduction operations. Specialized functions are grouped into submodules.
+For task-oriented documentation, start with the [Tensor guide](../../8.%20Tensors/README.md).
 
 ```swift
-import tensor
+import tensor.{zeros, tensor, mult}
+import tensor.nn.{sigmoid}
+import tensor.math.{matmult}
 
-let zeros = tensor.zeros((2, 3))
-println(tensor.shape(zeros))
+let a = tensor([[1, 2], [3, 4]])
+println(mult(a, a))
+println(matmult(a, a))
+println(sigmoid(a))
 ```
 
-## Constructors
+## Core operations
 
-- `tensor.zeros(shape)`: tensor filled with zeros
-- `tensor.ones(shape)`: tensor filled with ones
-- `tensor.eye(size)`: identity matrix
-- `tensor.rand(shape)`: random values
-- `tensor.randn(shape)`: normally distributed random values
-- `tensor.randint(shape, min, max)`: random integers
-- `tensor.from(value)`: creates a tensor from a compatible value
-- `tensor.fill(shape, value)`: fills a tensor with a value
-- `tensor.linspace(start, stop, count = 50)`: creates evenly spaced values, including both endpoints
-- `tensor.range(stop)`, `tensor.range(start, stop, step = 1)`: creates values before the stop value
-
-## Shape Helpers
-
-- `tensor.shape(value)`: tuple containing the dimensions of a tensor
-- `tensor.ndim(value)`: number of dimensions
-- `tensor.size(value)`: total element count
-- `tensor.reshape(value, shape)`: reshape tensor data; `shape` may be a tuple or separate dimensions
-- `tensor.slice(value, ...)`: slice tensor data
-- `tensor.concat(a, b, axis = nil)`: concatenate tensors
-- `tensor.transpose(value)`: transpose dimensions
-- `tensor.flatten(value)`: flatten to one dimension
-- `tensor.expand_dims(value, axis)`: add a dimension
-- `tensor.squeeze(value)`: remove single-size dimensions
-
-## Type Checks
-
-- `tensor.is_tensor(value)`
-- `tensor.is_matrix(value)`
-- `tensor.is_vector(value)`
-- `tensor.is_scalar(value)`
-
-## Elementwise Math
-
-- `tensor.add`, `tensor.sub`, `tensor.mult`, `tensor.div`
-- `tensor.exp`, `tensor.log`, `tensor.sqrt`, `tensor.abs`
-- `tensor.clip`, `tensor.sign`, `tensor.apply`
+Creation functions include `zeros`, `ones`, `eye`, `full`, `arange`,
+`linspace`, and `tensor`. Constructors accept `dtype` as one of `t.float32`,
+`t.float64`, `t.int32`, `t.int64`, or `t.bool`; the default is `t.float64`.
+Shape can be supplied positionally or with `size=`.
 
 ```swift
-let a = tensor.ones([2, 2])
-let b = tensor.mult(a, 5)
+import tensor:t
 
-println(b)
+let values = t.tensor(data=[[1, 2], [3, 4]], dtype=t.int32)
+let zeros = t.zeros(size=(2, 3), dtype=t.float32)
+let sequence = t.arange(start=0, end=10, step=2)
 ```
 
-## Linear Algebra
+Shape helpers include `shape`, `ndim`, `size`, `reshape`, `flatten`,
+`tran`, `permute`, `squeeze`, `expand_dims`, `slice`, `concat`, `stack`,
+`split`, and the `is_tensor`, `is_scalar`, `is_vector`, and `is_matrix`
+predicates.
 
-- `tensor.matmult(a, b)`
-- `tensor.dot(a, b)`
-- `tensor.cross(a, b)`
-- `tensor.solve(a, b)`
-- `tensor.inv(value)`
-- `tensor.det(value)`
-- `tensor.svd(value)`
-- `tensor.eig(value)`
-- `tensor.norm(value)`
-- `tensor.rank(value)`
-- `tensor.trace(value)`
-- `tensor.pinv(value)`
+Elementwise operations include `add`, `sub`, `mult`, `div`, `pow`, `neg`,
+`exp`, `log`, `sqrt`, `abs`, `sign`, `clip`, `maximum`, `minimum`, `where`,
+`map`, `eq`, `lt`, `le`, `gt`, and `ge`. Reductions include `sum`, `mean`,
+`min`, `max`, `prod`, `argmin`, `argmax`, `any`, `all`, `reduce`, `variance`,
+`std`, `median`, and `cumsum`.
 
-## Reductions and Statistics
+Tensor arithmetic operators remain available for elementwise arithmetic and
+broadcasting.
 
-- `tensor.sum`, `tensor.mean`, `tensor.min`, `tensor.max`, `tensor.prod`
-- `tensor.argmax`, `tensor.argmin`
-- `tensor.any`, `tensor.all`
-- `tensor.reduce`
-- `tensor.var`, `tensor.std`, `tensor.median`, `tensor.percentile`, `tensor.mode`
-- `tensor.covariance`, `tensor.correlation`, `tensor.zscore`
-- `tensor.shuffle`
+## Specialized modules
 
-Tensors also work with arithmetic operators where supported. See
-[Arithmetic Operators](../../4.%20Operators/4.1-arithmetic-operators.md).
+- `tensor.nn`: `linear`, `conv2d`, `avgpool2d`, `maxpool2d`, `relu`, `sigmoid`,
+  and `softmax`
+- `tensor.math`: `matmult`, `dot`, `cross`, `outer`, and `trace`
+- `tensor.random`: `seed`, `rand`, `randn`, `randint`, `shuffle`,
+  `permutation`, and `choice`
+- `tensor.linalg`: `solve`, `inv`, `det`, `lu`, `qr`, `svd`, `eig`, `norm`,
+  `rank`, `pinv`, `cholesky`, and `lstsq`
+- `tensor.stats`: `percentile`, `mode`, `cov`, `corrcoef`, and `zscore`
+
+Import a specialized operation directly, for example:
+
+```swift
+import tensor.nn.{sigmoid}
+import tensor.linalg.{solve}
+```

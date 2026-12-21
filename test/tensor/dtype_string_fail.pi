@@ -1,0 +1,3 @@
+import tensor:t
+
+t.zeros(2, dtype="float32")

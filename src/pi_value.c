@@ -25,6 +25,11 @@ static PI_STRICT_FP int _compare_numbers(double l, double r)
     return (l > r) ? 1 : -1;
 }
 
+int value_compareNumbers(double left, double right)
+{
+    return _compare_numbers(left, right);
+}
+
 /* Do not use isnan() here: -ffast-math is permitted to assume it is always
  * false.  The constant pool uses NaN as a sentinel, so inspect IEEE-754 bits
  * directly before doing any floating-point equality arithmetic. */
@@ -177,6 +182,11 @@ static char *_format_number(double number)
     return text;
 }
 
+char *value_formatNumber(double number)
+{
+    return _format_number(number);
+}
+
 /* Maps the character after '\' to its replacement, 0 = unknown. */
 static const char escape_table[256] = {
     ['n'] = '\n',
@@ -216,17 +226,6 @@ static bool _list_equals(List *l, List *r)
     for (size_t i = 0; i < LIST_SIZE(l); i++)
         if (!equals(*(Value *)_list_getAt(l, i), *(Value *)_list_getAt(r, i)))
             return FALSE;
-    return TRUE;
-}
-
-static bool _tensor_equals(PiTensor *l, PiTensor *r)
-{
-    if (l->type != r->type || l->ndim != r->ndim || l->size != r->size)
-        return FALSE;
-    for (int i = 0; i < l->ndim; i++)
-        if (l->shape[i] != r->shape[i]) return FALSE;
-    for (int i = 0; i < l->size; i++)
-        if (fabs(tensor_getFlat(l, i) - tensor_getFlat(r, i)) >= 1e-9) return FALSE;
     return TRUE;
 }
 
@@ -354,26 +353,6 @@ static int _list_compare(List *l, List *r)
             return cmp;
     }
     return ls == rs ? 0 : (ls > rs ? 1 : -1);
-}
-
-static int _tensor_compare(PiTensor *l, PiTensor *r)
-{
-    if (l->ndim != r->ndim)
-        return l->ndim > r->ndim ? 1 : -1;
-
-    for (int i = 0; i < l->ndim; i++)
-    {
-        if (l->shape[i] != r->shape[i])
-            return l->shape[i] > r->shape[i] ? 1 : -1;
-    }
-
-    for (int i = 0; i < l->size; i++)
-    {
-        int cmp = _compare_numbers(tensor_getFlat(l, i), tensor_getFlat(r, i));
-        if (cmp != 0)
-            return cmp;
-    }
-    return 0;
 }
 
 static int _map_compare(PiMap *l, PiMap *r)
@@ -573,7 +552,7 @@ PI_STRICT_FP bool equals(Value l, Value r)
         }
         case OBJ_LIST:    return _list_equals(AS_LIST(l)->items,   AS_LIST(r)->items);
         case OBJ_TUPLE:   return _list_equals(AS_TUPLE(l)->items,  AS_TUPLE(r)->items);
-        case OBJ_TENSOR:  return _tensor_equals(AS_TENSOR(l),      AS_TENSOR(r));
+        case OBJ_TENSOR:  return tensor_equals(AS_TENSOR(l),       AS_TENSOR(r));
         case OBJ_MAP:     return _map_equals(AS_MAP(l),            AS_MAP(r));
         case OBJ_MODULE:  return _module_equals(AS_MODULE(l),      AS_MODULE(r));
         case OBJ_RANGE:   return _range_equals(AS_RANGE(l),        AS_RANGE(r));
@@ -609,7 +588,7 @@ int compare(Value l, Value r)
         case OBJ_STRING: return strcmp(AS_STRING(l)->chars, AS_STRING(r)->chars);
         case OBJ_LIST:   return _list_compare(AS_LIST(l)->items,  AS_LIST(r)->items);
         case OBJ_TUPLE:  return _list_compare(AS_TUPLE(l)->items, AS_TUPLE(r)->items);
-        case OBJ_TENSOR: return _tensor_compare(AS_TENSOR(l),     AS_TENSOR(r));
+        case OBJ_TENSOR: return tensor_compare(AS_TENSOR(l),      AS_TENSOR(r));
         case OBJ_MAP:    return _map_compare(AS_MAP(l),           AS_MAP(r));
         case OBJ_RANGE:  return _range_compare(AS_RANGE(l),       AS_RANGE(r));
         case OBJ_FUN:    return _function_compare(AS_FUN(l),      AS_FUN(r));
@@ -703,7 +682,7 @@ bool as_bool(Value val)
         {
         case OBJ_STRING:  return AS_STRING(val)->length > 0;
         case OBJ_LIST:    return LIST_SIZE(AS_LIST(val)->items) > 0;
-        case OBJ_TENSOR:  return AS_TENSOR(val)->size > 0;
+        case OBJ_TENSOR:  return tensor_isTruthy(AS_TENSOR(val));
         case OBJ_MAP:     return ht_length(AS_MAP(val)->table) > 0;
         case OBJ_MODULE:  return AS_MODULE(val)->exports &&
                                  ht_length(AS_MODULE(val)->exports->table) > 0;
@@ -713,55 +692,6 @@ bool as_bool(Value val)
     default:
         error("Expected a boolean, but got %s", type_name(val));
     }
-}
-
-static bool _tensor_shouldSummarizeDim(PiTensor *tensor, int dim)
-{
-    return tensor->shape[dim] > 10;
-}
-
-static bool _tensor_shouldPrintIndex(PiTensor *tensor, int dim, int index)
-{
-    if (!_tensor_shouldSummarizeDim(tensor, dim))
-        return TRUE;
-    return index < 3 || index >= tensor->shape[dim] - 3;
-}
-
-static void _tensor_appendToSb(StringBuilder *sb, PiTensor *tensor, int dim, int *indices)
-{
-    if (dim == tensor->ndim)
-    {
-        char *item = _format_number(tensor_get(tensor, indices));
-        _sb_append(sb, item);
-        free(item);
-        return;
-    }
-
-    _sb_append(sb, "[");
-    bool wrote = FALSE;
-    bool ellipsis = FALSE;
-
-    for (int i = 0; i < tensor->shape[dim]; i++)
-    {
-        if (!_tensor_shouldPrintIndex(tensor, dim, i))
-        {
-            if (!ellipsis)
-            {
-                if (wrote)
-                    _sb_append(sb, ", ");
-                _sb_append(sb, "...");
-                wrote = TRUE;
-                ellipsis = TRUE;
-            }
-            continue;
-        }
-        if (wrote)
-            _sb_append(sb, ", ");
-        indices[dim] = i;
-        _tensor_appendToSb(sb, tensor, dim + 1, indices);
-        wrote = TRUE;
-    }
-    _sb_append(sb, "]");
 }
 
 /* Helper: malloc a small formatted string. */
@@ -879,12 +809,7 @@ char *as_stringWithFormat(VM *vm, Value val)
         }
 
         case OBJ_TENSOR:
-        {
-            StringBuilder sb; _sb_init(&sb, "");
-            int indices[MAX_TENSOR_DIMS] = {0};
-            _tensor_appendToSb(&sb, AS_TENSOR(val), 0, indices);
-            return _sb_finish(&sb);
-        }
+            return tensor_format(AS_TENSOR(val));
 
         case OBJ_RANGE:
         {
@@ -1090,13 +1015,7 @@ Value copy_value(Value val)
         }
         case OBJ_TENSOR:
         {
-            PiTensor *original = (PiTensor *)obj;
-            PiTensor *tensor = (PiTensor *)new_tensor(original->ndim,
-                                                      original->shape, original->type);
-            for (int i = 0; i < original->size; i++)
-                tensor_setFlat(tensor, i, tensor_getFlat(original, i));
-
-            copy.data.object = (Object *)tensor;
+            copy.data.object = tensor_copy((PiTensor *)obj);
             break;
         }
         case OBJ_MAP:

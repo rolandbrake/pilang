@@ -178,8 +178,6 @@ void scan_token()
             add_token(TK_POWER);
         else if (match('='))
             add_token(TK_MULT_ASSIGN);
-        else if (match('.'))
-            add_token(TK_DOT_PROD);
         else
             add_token(TK_MULT);
         break;
@@ -309,6 +307,14 @@ void scan_token()
         {
             decimal();
             add_token(TK_NUM);
+        }
+        else if (scanner->ch == '*')
+        {
+            // ".*" is the dot-product operator (like "@"); ".*=" assigns it
+            if (match('='))
+                add_token(TK_DOT_PROD_ASSIGN);
+            else
+                add_token(TK_DOT_PROD);
         }
         else if (scanner->ch == '.')
         {

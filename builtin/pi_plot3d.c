@@ -39,13 +39,11 @@
 */
 
 static const int PLOT3D_MARGIN = 18;
-static const int PLOT3D_AXIS = 0x222222;
 static const int PLOT3D_X_AXIS = 0x222222;
 static const int PLOT3D_Y_AXIS = 0x222222;
 static const int PLOT3D_Z_AXIS = 0x222222;
 static const int PLOT3D_GRID = 0xe2e2e2;
 static const int PLOT3D_TEXT = 0x111111;
-static const int PLOT3D_TICK = 0x222222;
 static const double PLOT3D_DATA_INSET = 0.86;
 
 static void _set_drawColor(SDL_Renderer *r, int rgb, Uint8 a)
@@ -526,29 +524,6 @@ static Vec3 _makeVec3(double x, double y, double z)
     return v;
 }
 
-static double _vec_dot(Vec3 a, Vec3 b)
-{
-    return a.x * b.x + a.y * b.y + a.z * b.z;
-}
-
-static Vec3 _rotate_z(Vec3 p, double a)
-{
-    double c = cos(a);
-    double s = sin(a);
-    return _makeVec3(p.x * c - p.y * s,
-                     p.x * s + p.y * c,
-                     p.z);
-}
-
-static Vec3 _rotate_x(Vec3 p, double a)
-{
-    double c = cos(a);
-    double s = sin(a);
-    return _makeVec3(p.x,
-                     p.y * c - p.z * s,
-                     p.y * s + p.z * c);
-}
-
 static void _tensor_minmax(PiTensor *M, double *zmin, double *zmax)
 {
     *zmin = INFINITY;
@@ -692,18 +667,6 @@ typedef struct
     int color;
 } Face3D;
 
-static int _compare_FacesBackToFront(const void *a, const void *b)
-{
-    const Face3D *fa = (const Face3D *)a;
-    const Face3D *fb = (const Face3D *)b;
-
-    if (fa->depth < fb->depth)
-        return -1;
-    if (fa->depth > fb->depth)
-        return 1;
-    return 0;
-}
-
 static void _fill_triangle(SDL_Renderer *r, int x0, int y0, int x1, int y1, int x2, int y2)
 {
     if (y1 < y0)
@@ -757,30 +720,6 @@ static void _fill_triangle(SDL_Renderer *r, int x0, int y0, int x1, int y1, int 
 
         SDL_RenderDrawLine(r, xa, y, xb_i, y);
     }
-}
-
-static void _draw_face(SDL_Renderer *r, Face3D *f)
-{
-    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-    _set_drawColor(r, f->color, 238);
-
-    _fill_triangle(r,
-                   (int)lrint(f->p[0].x), (int)lrint(f->p[0].y),
-                   (int)lrint(f->p[1].x), (int)lrint(f->p[1].y),
-                   (int)lrint(f->p[2].x), (int)lrint(f->p[2].y));
-
-    _fill_triangle(r,
-                   (int)lrint(f->p[0].x), (int)lrint(f->p[0].y),
-                   (int)lrint(f->p[2].x), (int)lrint(f->p[2].y),
-                   (int)lrint(f->p[3].x), (int)lrint(f->p[3].y));
-
-    _set_drawColor(r, 0x000000, 45);
-    SDL_RenderDrawLine(r, (int)f->p[0].x, (int)f->p[0].y, (int)f->p[1].x, (int)f->p[1].y);
-    SDL_RenderDrawLine(r, (int)f->p[1].x, (int)f->p[1].y, (int)f->p[2].x, (int)f->p[2].y);
-    SDL_RenderDrawLine(r, (int)f->p[2].x, (int)f->p[2].y, (int)f->p[3].x, (int)f->p[3].y);
-    SDL_RenderDrawLine(r, (int)f->p[3].x, (int)f->p[3].y, (int)f->p[0].x, (int)f->p[0].y);
-
-    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
 }
 
 static double _edge_value(Point2D a, Point2D b, double x, double y)
@@ -848,68 +787,6 @@ static void _draw_AxisLine(SDL_Renderer *r, Point2D a, Point2D b, int color, int
                     (int)lrint(a.x), (int)lrint(a.y),
                     (int)lrint(b.x), (int)lrint(b.y),
                     thickness);
-}
-
-static void _draw_TickMark(SDL_Renderer *r, Point2D p, Point2D axis_start)
-{
-    double dx = p.x - axis_start.x;
-    double dy = p.y - axis_start.y;
-    double len = sqrt(dx * dx + dy * dy);
-    if (len < 1e-9)
-        return;
-
-    dx /= len;
-    dy /= len;
-    double nx = -dy;
-    double ny = dx;
-
-    SDL_RenderDrawLine(r,
-                       (int)lrint(p.x - nx * 4.0),
-                       (int)lrint(p.y - ny * 4.0),
-                       (int)lrint(p.x + nx * 4.0),
-                       (int)lrint(p.y + ny * 4.0));
-}
-
-static void _offset_AwayFromCenter(Point2D p, Point2D center, double distance, int *x, int *y)
-{
-    double dx = p.x - center.x;
-    double dy = p.y - center.y;
-    double len = sqrt(dx * dx + dy * dy);
-
-    if (len < 1e-9)
-    {
-        *x = (int)lrint(p.x);
-        *y = (int)lrint(p.y);
-        return;
-    }
-
-    dx /= len;
-    dy /= len;
-
-    *x = (int)lrint(p.x + dx * distance);
-    *y = (int)lrint(p.y + dy * distance);
-}
-
-static void _draw_TickOnAxis(SDL_Renderer *r, Point2D p, Point2D axis_a, Point2D axis_b)
-{
-    double dx = axis_b.x - axis_a.x;
-    double dy = axis_b.y - axis_a.y;
-    double len = sqrt(dx * dx + dy * dy);
-
-    if (len < 1e-9)
-        return;
-
-    dx /= len;
-    dy /= len;
-
-    double nx = -dy;
-    double ny = dx;
-
-    SDL_RenderDrawLine(r,
-                       (int)lrint(p.x - nx * 5.0),
-                       (int)lrint(p.y - ny * 5.0),
-                       (int)lrint(p.x + nx * 5.0),
-                       (int)lrint(p.y + ny * 5.0));
 }
 
 static void _fill_quad(SDL_Renderer *r, Point2D a, Point2D b, Point2D c, Point2D d)
@@ -1462,107 +1339,6 @@ static int _scatter_radius(List *items, int fallback)
         }
     }
     return fallback;
-}
-
-static int _scatter_DataBounds(List *items, SurfaceData *data)
-{
-    int n = _scatter_count(items);
-    if (n <= 0)
-        return 0;
-
-    data->M = NULL;
-    data->rows = 2.0;
-    data->cols = 2.0;
-    data->xmin = INFINITY;
-    data->xmax = -INFINITY;
-    data->ymin = INFINITY;
-    data->ymax = -INFINITY;
-    data->zmin = INFINITY;
-    data->zmax = -INFINITY;
-
-    for (int i = 0; i < n; i++)
-    {
-        double x, y, z;
-        if (!_scatter_PointAt(items, i, &x, &y, &z))
-            continue;
-
-        if (x < data->xmin)
-            data->xmin = x;
-        if (x > data->xmax)
-            data->xmax = x;
-        if (y < data->ymin)
-            data->ymin = y;
-        if (y > data->ymax)
-            data->ymax = y;
-        if (z < data->zmin)
-            data->zmin = z;
-        if (z > data->zmax)
-            data->zmax = z;
-    }
-
-    if (!isfinite(data->xmin) || !isfinite(data->xmax) ||
-        !isfinite(data->ymin) || !isfinite(data->ymax) ||
-        !isfinite(data->zmin) || !isfinite(data->zmax))
-        return 0;
-
-    if (data->xmax <= data->xmin)
-        data->xmax = data->xmin + 1e-9;
-    if (data->ymax <= data->ymin)
-        data->ymax = data->ymin + 1e-9;
-    if (data->zmax <= data->zmin)
-        data->zmax = data->zmin + 1e-9;
-
-    return 1;
-}
-
-static void _draw_scatter3d(SDL_Renderer *r, TTF_Font *font,
-                            PiChart3D *chart, Projector3D *proj,
-                            List *items)
-{
-    SurfaceData data;
-    if (!_scatter_DataBounds(items, &data))
-        return;
-
-    int n = _scatter_count(items);
-    ScatterPoint3D *points = (ScatterPoint3D *)malloc(sizeof(ScatterPoint3D) * (size_t)n);
-    if (!points)
-        return;
-
-    int count = 0;
-    for (int i = 0; i < n; i++)
-    {
-        double x, y, z;
-        if (!_scatter_PointAt(items, i, &x, &y, &z))
-            continue;
-
-        points[count].x = x;
-        points[count].y = y;
-        points[count].z = z;
-        points[count].p = _project_PlotData(proj, &data, x, y, z);
-        count++;
-    }
-
-    qsort(points, (size_t)count, sizeof(ScatterPoint3D), _compare_ScatterBackToFront);
-
-    int color = _scatter_color(items, 0x2e86ab);
-    int radius = _scatter_radius(items, 5);
-
-    _draw_AxisGrid(r, chart, proj, &data);
-
-    for (int i = 0; i < count; i++)
-    {
-        double t = (points[i].z - data.zmin) / (data.zmax - data.zmin);
-        int shaded = _blend_rgb(color, 0xffffff, 0.10 + 0.24 * t);
-        _draw_FilledCircle(r,
-                           (int)lrint(points[i].p.x),
-                           (int)lrint(points[i].p.y),
-                           radius,
-                           shaded,
-                           0x111111);
-    }
-
-    _draw_AxesTicksLabels(r, font, chart, proj, &data);
-    free(points);
 }
 
 static int _plot3d_PaletteColor(int index)

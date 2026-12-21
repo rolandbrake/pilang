@@ -53,6 +53,8 @@ typedef int InterruptFlag;
         goto *dispatch[_op];      \
     } while (0)
 
+    
+
 #define VM_DISPATCH_SLOW()                  \
     do                                      \
     {                                       \
@@ -175,6 +177,8 @@ typedef struct VM
     double fps; // Frames per second (used for performance measurement in graphical applications).
 
     Object *function;
+    Object *active_native; // The currently executing native function, if any.
+
     Value _kw_args; // Keyword arguments visible to the currently running native function.
 
     size_t gc_bytes;      // Estimated bytes currently owned by tracked objects.

@@ -21,8 +21,14 @@ static bool stack_tracing = FALSE;
 
 static void _mark_references(Object *obj);
 
+/* defined in pi_tensor.c: returns pooled tensor data blocks to the OS */
+extern void tensor_poolTrim(void);
+
 void gc_trimHeap(void)
 {
+    /* the trim below drops resident pages, so pooled blocks would only be
+     * re-faulted on reuse; release them instead */
+    tensor_poolTrim();
 #ifdef _WIN32
     HeapCompact(GetProcessHeap(), 0);
     SetProcessWorkingSetSize(GetCurrentProcess(), (SIZE_T)-1, (SIZE_T)-1);
@@ -106,22 +112,6 @@ static size_t _gc_tableBytes(const HT_Table *table)
            (size_t)table->order_cap * sizeof(uint32_t);
 }
 
-static size_t _gc_tensorElementSize(TensorType type)
-{
-    switch (type)
-    {
-    case TN_FLOAT32:
-        return sizeof(float);
-    case TN_FLOAT64:
-        return sizeof(double);
-    case TN_INT32:
-        return sizeof(int32_t);
-    case TN_INT64:
-        return sizeof(int64_t);
-    }
-    return sizeof(double);
-}
-
 size_t gc_objectBytes(Object *obj)
 {
     if (!obj)
@@ -145,12 +135,7 @@ size_t gc_objectBytes(Object *obj)
         return sizeof(*tuple) + _gc_listBytes(tuple->items);
     }
     case OBJ_TENSOR:
-    {
-        PiTensor *tensor = (PiTensor *)obj;
-        return sizeof(*tensor) +
-               (size_t)tensor->ndim * sizeof(int) * 2 +
-               (size_t)tensor->size * _gc_tensorElementSize(tensor->type);
-    }
+        return tensor_gcBytes((PiTensor *)obj);
     case OBJ_MAP:
     {
         PiMap *map = (PiMap *)obj;
@@ -315,7 +300,13 @@ static void _mark_references(Object *obj)
     }
 
     case OBJ_TENSOR:
+    {
+        PiTensor *tensor = (PiTensor *)obj;
+        PiTensor *base = tensor_gcBase(tensor);
+        if (base)
+            mark_object((Object *)base);
         break;
+    }
 
     case OBJ_MAP:
     {
@@ -581,13 +572,8 @@ void free_object(Object *obj)
     }
 
     case OBJ_TENSOR:
-    {
-        PiTensor *tensor = (PiTensor *)obj;
-        free(tensor->data.f64);
-        free(tensor->shape);
-        free(tensor->strides);
+        tensor_destroy((PiTensor *)obj);
         break;
-    }
 
     case OBJ_FILE:
     {
@@ -821,13 +807,3 @@ void run_gc(VM *vm)
     sweep(vm);
 }
 
-static void _print_objectChain(VM *vm)
-{
-    printf("\n[DEBUG] Object Chain:\n");
-    Object *obj = vm->objects;
-    while (obj)
-    {
-        printf("  - Object at %p (Type: %s, Next: %p)\n", (void *)obj, type_name(NEW_OBJ(obj)), (void *)obj->next);
-        obj = obj->next;
-    }
-}

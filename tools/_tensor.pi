@@ -1,0 +1,56 @@
+import tensor.{ones}
+import time:t
+
+vector_size = 262144
+matrix_size = 384
+repetitions = 15
+
+left = ones(vector_size)
+right = ones(vector_size)
+output = left
+started = t.clock()
+i = 0
+
+while i < repetitions {
+    output = left + right
+    i++
+}
+elapsed = (t.clock() - started) * 1000
+assert(output[0] == 2, "dense addition produced an incorrect result")
+println("DENSE_F64_ADD_MS", elapsed)
+
+i = 0
+started = t.clock()
+while i < repetitions {
+    output = left * 1.0001
+    i++
+}
+elapsed = (t.clock() - started) * 1000
+assert(output[0] > 1, "scalar multiplication produced an incorrect result")
+println("SCALAR_F64_MULTIPLY_MS", elapsed)
+
+matrix = ones(matrix_size, matrix_size)
+row = ones(matrix_size)
+broadcast_output = matrix
+i = 0
+started = t.clock()
+while i < repetitions {
+    broadcast_output = matrix + row
+    i++
+}
+elapsed = (t.clock() - started) * 1000
+assert(broadcast_output[0, 0] == 2, "broadcast addition produced an incorrect result")
+println("BROADCAST_ADD_MS", elapsed)
+
+strided_storage = ones(vector_size * 2)
+strided = strided_storage[::2]
+strided_output = left
+i = 0
+started = t.clock()
+while i < repetitions {
+    strided_output = right + strided
+    i++
+}
+elapsed = (t.clock() - started) * 1000
+assert(strided_output[0] == 2, "strided addition produced an incorrect result")
+println("STRIDED_ADD_MS", elapsed)

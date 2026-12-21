@@ -1,0 +1,43 @@
+import tensor:t
+import tensor.{zeros, ones, eye, full, arange, linspace, tensor, shape, ndim};
+import tensor.random.{rand, randint};
+
+zero_matrix = zeros(size=(2, 3), dtype=t.int32);
+assert(shape(zero_matrix) == tuple(2, 3), "zeros should accept a named size");
+assert(zero_matrix[1, 2] == 0, "zeros should initialize every element");
+assert(str(zero_matrix).contains("dtype=int32"), "zeros should apply dtype");
+
+ones_vector = ones(3, dtype=t.bool);
+assert(ones_vector[2] == true, "ones should support boolean dtype");
+
+identity = eye(n=2, m=3, dtype=t.float32);
+assert(shape(identity) == tuple(2, 3), "eye should accept named dimensions");
+assert(identity[1, 1] == 1 && identity[0, 2] == 0, "eye should create a rectangular identity");
+assert(str(identity).contains("dtype=float32"), "eye should apply dtype");
+
+filled = full(size=(2, 2), fill_value=5, dtype=t.int64);
+assert(filled[1, 0] == 5, "full should initialize values");
+assert(str(filled).contains("dtype=int64"), "full should apply dtype");
+
+sequence = arange(start=1, end=6, step=2, dtype=t.int32);
+assert(shape(sequence) == tuple(3), "arange should accept named range arguments");
+assert(sequence[2] == 5, "arange should exclude the stop value");
+assert(arange(end=4, step=2)[1] == 2, "arange should support an end-only keyword call");
+assert(arange(start=3, end=-1, step=-1)[0] == 3,
+       "arange should support negative keyword steps");
+
+samples = linspace(start=0, end=1, steps=3, dtype=t.float32);
+assert(samples[1] == 0.5, "linspace should accept named steps");
+assert(str(samples).contains("dtype=float32"), "linspace should apply dtype");
+
+matrix = tensor(data=[[1, 2], [3, 4]], dtype=t.int32);
+assert(shape(matrix) == tuple(2, 2), "tensor should infer nested data shape");
+assert(matrix[1, 0] == 3, "tensor should copy nested values");
+boolean_matrix = tensor([[true, false]], dtype=t.bool);
+assert(boolean_matrix[0, 0] == true && boolean_matrix[0, 1] == false,
+       "tensor should convert boolean data");
+assert(str(rand(2, dtype=t.float32)).contains("dtype=float32") &&
+       str(randint(0, 2, 2, dtype=t.int32)).contains("dtype=int32"),
+       "random constructors should accept dtype constants");
+scalar = tensor(data=7);
+assert(ndim(scalar) == 0 && scalar == 7, "tensor should support scalar data");

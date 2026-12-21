@@ -1,4 +1,4 @@
-﻿# 1. Introduction
+# 1. Introduction
 
 ## Sections
 - [1.1 What is Pilang?](1.1-what-is-pilang.md)

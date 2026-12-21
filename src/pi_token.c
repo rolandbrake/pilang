@@ -113,7 +113,7 @@ const char *token_names[] = {
     "TK_PLUS_ASSIGN",
     "TK_DIV_ASSIGN",
     "TK_MULT_ASSIGN",
-    "TK_DOT_PROD_ASSIGN",
+    "TK_DOT_PROD_ASSIGN", 
     "TK_NEG_ASSIGN",
     "TK_LESS_EQUAL",
     "TK_NOT_EQUAL",

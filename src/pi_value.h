@@ -82,6 +82,8 @@ bool as_bool(Value val);
 
 char *as_string(Value val);
 char *as_stringWithFormat(VM *vm, Value val);
+char *value_formatNumber(double number);
+int value_compareNumbers(double left, double right);
 
 List *as_list(Value val);
 

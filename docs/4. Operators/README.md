@@ -1,4 +1,4 @@
-﻿# 4. Operators
+# 4. Operators
 
 ## Sections
 - [4.1 Arithmetic Operators](4.1-arithmetic-operators.md)

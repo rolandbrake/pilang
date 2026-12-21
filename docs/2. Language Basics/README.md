@@ -1,4 +1,4 @@
-﻿# 2. Language Basics
+# 2. Language Basics
 
 ## Sections
 - [2.1 Variables](2.1-variables.md)

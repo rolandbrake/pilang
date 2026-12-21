@@ -1,4 +1,4 @@
-﻿# 3. Data Types
+# 3. Data Types
 
 ## Sections
 - [3.1 Numbers](3.1-numbers.md)

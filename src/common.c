@@ -40,43 +40,13 @@ char *resolve_path(VM *vm, const char *path)
 
 char *itos(int num)
 {
-    // Determine the length of the number
-    int length = 0;
-    int temp = num;
+    int length = snprintf(NULL, 0, "%d", num);
+    if (length < 0)
+        return NULL;
 
-    // Handle the case of 0 explicitly
-    if (temp == 0)
-        length = 1;
-    else
-        // Calculate the length of the number
-        while (temp != 0)
-        {
-            length++;
-            temp /= 10;
-        }
-
-    // Allocate memory for the string (including space for the null terminator)
-    char *str = (char *)malloc((length + 1) * sizeof(char));
-
-    // Handle negative numbers
-    if (num < 0)
-    {
-        str[0] = '-';
-        num = -num;
-    }
-
-    // Convert each digit to a character
-    int i = length - 1;
-    do
-    {
-        str[i] = (num % 10) + '0';
-        num /= 10;
-        i--;
-    } while (num != 0);
-
-    // Null-terminate the string
-    str[length] = '\0';
-
+    char *str = malloc((size_t)length + 1);
+    if (str)
+        snprintf(str, (size_t)length + 1, "%d", num);
     return str;
 }
 
