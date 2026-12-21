@@ -7,6 +7,7 @@
 #include <ctype.h>
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
+#include <emscripten/console.h>
 #endif
 
 #include "pi_compiler.h"
@@ -1499,12 +1500,20 @@ void p_warningf(int line, int column, const char *format, ...)
     va_end(args);
 
     fflush(stdout);
+#ifdef __EMSCRIPTEN__
+    char warning[1200];
+    snprintf(warning, sizeof(warning),
+             PI_COLOR_WARNING "[WARNING]" PI_COLOR_RESET " at line %d, column %d: %s\n",
+             line, column, buffer);
+    emscripten_out(warning);
+#else
     if (error_source && error_source[0] != '\0')
         fprintf(stderr, PI_COLOR_WARNING "[WARNING]" PI_COLOR_RESET " in %s at line %d, column %d: %s\n",
                 error_source, line, column, buffer);
     else
         fprintf(stderr, PI_COLOR_WARNING "[WARNING]" PI_COLOR_RESET " at line %d, column %d: %s\n",
                 line, column, buffer);
+#endif
 }
 
 void free_compiler(Compiler *comp)

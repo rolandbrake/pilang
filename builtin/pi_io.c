@@ -1304,8 +1304,10 @@ Value io_clear(VM *vm, int argc, Value *argv)
     (void)argc;
     (void)argv;
 
+#ifndef __EMSCRIPTEN__
     _write_stdoutText("\033[2J\033[H");
     fflush(stdout);
+#endif
     return NEW_NIL();
 }
 
@@ -1330,10 +1332,14 @@ Value io_pos(VM *vm, int argc, Value *argv)
     if (y < 0)
         y = 0;
 
+#ifndef __EMSCRIPTEN__
     char code[64];
     snprintf(code, sizeof(code), "\033[%d;%dH%s", y + 1, x + 1, clear ? "\033[J" : "");
     _write_stdoutText(code);
     fflush(stdout);
+#else
+    (void)clear;
+#endif
     return NEW_NIL();
 }
 
@@ -1350,8 +1356,12 @@ Value io_cursor(VM *vm, int argc, Value *argv)
             visible = as_bool(value);
     }
 
+#ifndef __EMSCRIPTEN__
     _write_stdoutText(visible ? "\033[?25h" : "\033[?25l");
     fflush(stdout);
+#else
+    (void)visible;
+#endif
     return NEW_NIL();
 }
 
