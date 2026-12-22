@@ -24,7 +24,6 @@ typedef int InterruptFlag;
 
 #define RUN_STEPS 1024 // max number of instructions to run
 
-
 #define GC_INITIAL_BYTES (16 * 1024 * 1024)
 #define GC_MIN_ALLOCATION_BYTES (16 * 1024 * 1024)
 #define GC_MAX_ALLOCATION_BYTES (64 * 1024 * 1024)
@@ -52,8 +51,6 @@ typedef int InterruptFlag;
         vm->ip++;                 \
         goto *dispatch[_op];      \
     } while (0)
-
-    
 
 #define VM_DISPATCH_SLOW()                  \
     do                                      \
@@ -98,7 +95,10 @@ typedef int InterruptFlag;
         }                                           \
     } while (0)
 #else
-#define VM_BROWSER_YIELD() do { } while (0)
+#define VM_BROWSER_YIELD() \
+    do                     \
+    {                      \
+    } while (0)
 #endif
 
 #define VM_DISPATCH_SAFE()                           \
@@ -156,7 +156,7 @@ typedef struct VM
     List *constants; // PiList of constant values used in the program.
     List *names;     // PiList of variable/function names for identifier lookup.
 
-    HT_Table *globals;          // Hash table storing global variables.
+    HT_Table *globals;         // Hash table storing global variables.
     GlobalCache *global_cache; // resolved globals for the active code unit
 
     Object *objects; // Linked list of dynamically allocated objects (for garbage collection).
@@ -180,24 +180,25 @@ typedef struct VM
 
     Object *function;
     Object *active_native; // The currently executing native function, if any.
+    Object *receiver;      // `this` of the running method (set by direct method calls; NULL otherwise).
 
     Value _kw_args; // Keyword arguments visible to the currently running native function.
 
     size_t gc_bytes;      // Estimated bytes currently owned by tracked objects.
     size_t next_gc_bytes; // Heap size at which the next collection is requested.
-    bool gc_requested; // A safe-point collection is pending.
+    bool gc_requested;    // A safe-point collection is pending.
 
-    HT_Table *instrs;        // PiList of instruction metadata
+    HT_Table *instrs;           // PiList of instruction metadata
     Instruction *current_instr; // Source metadata for the opcode currently executing.
 
     List *gc_stack;
 
     int obj_count;
 
-    HT_Table *modules;      // Hash table to store loaded modules by name
+    HT_Table *modules;                     // Hash table to store loaded modules by name
     struct PX_ProjectBuild *project_build; // Optional validated .px project build
-    char *current_path;    // Current working directory for resolving relative imports
-    PiClass *object_class; // Root class for the class/instance model
+    char *current_path;                    // Current working directory for resolving relative imports
+    PiClass *object_class;                 // Root class for the class/instance model
 
 } VM;
 

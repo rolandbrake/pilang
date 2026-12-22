@@ -637,7 +637,6 @@ void free_object(Object *obj)
         if (instance->owns_storage)
         {
             ht_free(instance->fields);
-            free(instance->slots);
         }
         break;
     }
@@ -764,6 +763,8 @@ void mark_roots(VM *vm)
 
         if (frame->function != NULL)
             mark_object((Object *)frame->function);
+        if (frame->receiver != NULL)
+            mark_object(frame->receiver);
 
         mark_list(frame->constants);
         mark_list(frame->names);
@@ -781,6 +782,8 @@ void mark_roots(VM *vm)
 
     if (vm->function)
         mark_object(vm->function);
+    if (vm->receiver)
+        mark_object(vm->receiver);
 
     mark_value(vm->_kw_args);
 

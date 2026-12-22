@@ -20,6 +20,7 @@ Frame *create_frame(int pc, int sp, int bp, List *code, List *constants, List *n
 
     frame->function = fn;
     frame->is_recursive = FALSE;
+    frame->receiver = NULL;
 
     return frame;
 }

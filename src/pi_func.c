@@ -2,6 +2,7 @@
 #include "pi_func.h"
 #include "pi_object.h"
 #include "pi_string.h"
+#include <string.h>
 
 Object *new_func(char *name, ObjCode *body, List *params, UpValue **upvalues, Object *instance)
 {
@@ -107,48 +108,16 @@ Value *new_native(const char *name, NativeFunc func)
 }
 
 /**
- * Calls a Pilang function, setting up the call frame, stack layout,
- * parameter defaults, positional args, and implicit args/kwargs locals.
+ * Shared bytecode call core: sets up the call frame, stack layout, parameter
+ * defaults, positional args, and implicit args/kwargs locals.
+ *
+ * `receiver` is the method's `this` (may be NULL). It is stored in vm->receiver
+ * and in the saved Frame, so no bound Function copy is needed.
  */
-Value call_func(VM *vm, Function *function, size_t argc, Value *argv, Value kw_args)
+static Value _call_bytecode(VM *vm, Function *function, Object *receiver,
+                            bool is_method, bool need_args, bool need_kwargs,
+                            size_t argc, Value *argv, Value kw_args)
 {
-
-    if (FUNC_HAS_FLAG(function, FUNC_NATIVE))
-    {
-        Object *prev_native = vm->active_native;
-        Value prev_kwargs = vm->_kw_args;
-
-        vm->active_native = (Object *)function;
-        vm->_kw_args = kw_args;
-
-        if (FUNC_HAS_FLAG(function, FUNC_METHOD) && function->instance != NULL)
-        {
-            Value inline_argv[9];
-            Value *method_argv = argc <= 8
-                                     ? inline_argv
-                                     : malloc(sizeof(Value) * (argc + 1));
-            if (!method_argv)
-                vm_error(vm, "Memory allocation failed for native method arguments.");
-
-            method_argv[0] = NEW_OBJ(function->instance);
-            for (size_t i = 0; i < argc; i++)
-                method_argv[i + 1] = argv[i];
-
-            Value result = function->native(vm, (int)argc + 1, method_argv);
-            if (argc > 8)
-                free(method_argv);
-
-            vm->_kw_args = prev_kwargs;
-            vm->active_native = prev_native;
-            return result;
-        }
-
-        Value result = function->native(vm, argc, argv);
-        vm->_kw_args = prev_kwargs;
-        vm->active_native = prev_native;
-        return result;
-    }
-
     // save caller frame
     if (vm->frame_sp >= STACK_MAX)
         vm_error(vm, "[frame] Stack overflow.");
@@ -167,9 +136,11 @@ Value call_func(VM *vm, Function *function, size_t argc, Value *argv, Value kw_a
     frame->global_cache = vm->global_cache;
     frame->function = (Function *)vm->function; /* save BEFORE overwrite */
     frame->is_recursive = FALSE;
+    frame->receiver = vm->receiver;
 
     // switch to callee context
     vm->function = (Object *)function;
+    vm->receiver = is_method ? receiver : NULL;
     vm->code = function->body->data;
     vm->global_cache = &function->body->global_cache;
 
@@ -193,10 +164,10 @@ Value call_func(VM *vm, Function *function, size_t argc, Value *argv, Value kw_a
     size_t param_offset = 0; /* skip slot 0 when `this` is a named param */
     Value instance = NEW_NIL();
 
-    if (FUNC_HAS_FLAG(function, FUNC_METHOD))
+    if (is_method)
     {
-        if (function->instance != NULL)
-            instance = NEW_OBJ(add_obj(vm, function->instance));
+        if (receiver != NULL)
+            instance = NEW_OBJ(add_obj(vm, receiver));
 
         /* param_this: user declared `this` explicitly in the param list. */
         bool param_this = function->param_names &&
@@ -214,7 +185,8 @@ Value call_func(VM *vm, Function *function, size_t argc, Value *argv, Value kw_a
     // set up stack frame
     size_t param_base = vm->bp + arg_offset;
     size_t aux_base = param_base + param_count;
-    bool provided[256] = {FALSE};
+    bool provided[256];
+    memset(provided, 0, param_count < sizeof(provided) ? param_count : sizeof(provided));
 
     /* Reserve this frame before a deferred default makes a nested call. */
     vm->stack[aux_base] = NEW_NIL();
@@ -222,7 +194,7 @@ Value call_func(VM *vm, Function *function, size_t argc, Value *argv, Value kw_a
     vm->sp = aux_base + 2;
 
     /* Overwrite slot 0 with instance when this is a named param. */
-    if (FUNC_HAS_FLAG(function, FUNC_METHOD) && param_offset == 1 && param_count > 0)
+    if (is_method && param_offset == 1 && param_count > 0)
     {
         vm->stack[param_base] = instance;
         provided[0] = TRUE;
@@ -291,8 +263,7 @@ Value call_func(VM *vm, Function *function, size_t argc, Value *argv, Value kw_a
             vm->stack[param_base + i] = NEW_NIL();
     }
 
-    if (!FUNC_HAS_FLAG(function, FUNC_NEED_ARGS) &&
-        !FUNC_HAS_FLAG(function, FUNC_NEED_KWARGS))
+    if (!need_args && !need_kwargs)
     {
         vm->stack[aux_base] = NEW_NIL();
         vm->stack[aux_base + 1] = NEW_NIL();
@@ -301,10 +272,10 @@ Value call_func(VM *vm, Function *function, size_t argc, Value *argv, Value kw_a
     }
 
     // Implicit args and kwargs locals
-    if (FUNC_HAS_FLAG(function, FUNC_NEED_ARGS))
+    if (need_args)
     {
         List *_args = list_create(sizeof(Value));
-        if (FUNC_HAS_FLAG(function, FUNC_METHOD))
+        if (is_method)
             _list_add(_args, &instance);
         for (size_t i = 0; i < argc; i++)
             _list_add(_args, &argv[i]);
@@ -313,7 +284,7 @@ Value call_func(VM *vm, Function *function, size_t argc, Value *argv, Value kw_a
     else
         vm->stack[aux_base] = NEW_NIL();
 
-    vm->stack[aux_base + 1] = FUNC_HAS_FLAG(function, FUNC_NEED_KWARGS)
+    vm->stack[aux_base + 1] = need_kwargs
                                   ? ((IS_OBJ(kw_args) && OBJ_TYPE(kw_args) == OBJ_MAP)
                                          ? kw_args
                                          : NEW_OBJ(add_obj(vm, new_map(ht_create(sizeof(Value))))))
@@ -343,6 +314,70 @@ execute:
     if (vm->sp <= 0)
         vm_error(vm, "Stack underflow after function return.");
     return vm->stack[--vm->sp];
+}
+
+/**
+ * Calls a Pilang function (native, plain, or an already-bound method).
+ */
+Value call_func(VM *vm, Function *function, size_t argc, Value *argv, Value kw_args)
+{
+
+    if (FUNC_HAS_FLAG(function, FUNC_NATIVE))
+    {
+        Object *prev_native = vm->active_native;
+        Value prev_kwargs = vm->_kw_args;
+
+        vm->active_native = (Object *)function;
+        vm->_kw_args = kw_args;
+
+        if (FUNC_HAS_FLAG(function, FUNC_METHOD) && function->instance != NULL)
+        {
+            Value inline_argv[9];
+            Value *method_argv = argc <= 8
+                                     ? inline_argv
+                                     : malloc(sizeof(Value) * (argc + 1));
+            if (!method_argv)
+                vm_error(vm, "Memory allocation failed for native method arguments.");
+
+            method_argv[0] = NEW_OBJ(function->instance);
+            for (size_t i = 0; i < argc; i++)
+                method_argv[i + 1] = argv[i];
+
+            Value result = function->native(vm, (int)argc + 1, method_argv);
+            if (argc > 8)
+                free(method_argv);
+
+            vm->_kw_args = prev_kwargs;
+            vm->active_native = prev_native;
+            return result;
+        }
+
+        Value result = function->native(vm, argc, argv);
+        vm->_kw_args = prev_kwargs;
+        vm->active_native = prev_native;
+        return result;
+    }
+
+    bool is_method = FUNC_HAS_FLAG(function, FUNC_METHOD);
+    return _call_bytecode(vm, function, is_method ? function->instance : NULL,
+                          is_method,
+                          FUNC_HAS_FLAG(function, FUNC_NEED_ARGS),
+                          FUNC_HAS_FLAG(function, FUNC_NEED_KWARGS),
+                          argc, argv, kw_args);
+}
+
+/**
+ * Calls a bytecode method on `receiver` without allocating a bound Function.
+ * The need_args/need_kwargs flags are the ones _bind() would have computed for
+ * the bound copy: only the body's method_* flags apply.
+ */
+Value call_method(VM *vm, Function *function, Object *receiver,
+                  size_t argc, Value *argv, Value kw_args)
+{
+    return _call_bytecode(vm, function, receiver, TRUE,
+                          function->body && function->body->method_need_args,
+                          function->body && function->body->method_need_kwargs,
+                          argc, argv, kw_args);
 }
 
 Value call_funcv(VM *vm, Function *function, size_t argc, ...)

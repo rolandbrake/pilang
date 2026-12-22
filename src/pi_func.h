@@ -60,6 +60,11 @@ Object *new_func(char *name, ObjCode *body, List *params, UpValue **upvalues, Ob
 Value *new_native(const char *name, NativeFunc func);
 
 Value call_func(VM *vm, Function *function, size_t argc, Value *argv, Value kw_args);
+/* Calls a bytecode method on `receiver` (may be NULL for class-level calls)
+ * WITHOUT creating a temporary bound Function. Native functions must still go
+ * through _bind() + call_func(). */
+Value call_method(VM *vm, Function *function, Object *receiver,
+                  size_t argc, Value *argv, Value kw_args);
 Value call_funcv(VM *vm, Function *function, size_t argc, ...);
 
 void free_func(Function *fn);

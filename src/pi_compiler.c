@@ -199,8 +199,6 @@ static void _free_loop(Loop *loop)
     free(loop);
 }
 
-static void _free_loop(Loop *loop);
-
 static Context *_current_context(Compiler *comp)
 {
     Context **context = (Context **)_stack_peek(comp->contexts);

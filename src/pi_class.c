@@ -55,12 +55,12 @@ Object *new_class(const char *name, PiClass *super, HT_Table *members)
 
 Object *new_instance(PiClass *_class)
 {
-    PiInstance *instance = CREATE_OBJ(PiInstance, OBJ_INSTANCE);
+    size_t slot_bytes = (size_t)_class->slot_count * sizeof(Value);
+    PiInstance *instance = (PiInstance *)alloc_object(sizeof(PiInstance) + slot_bytes,
+                                                       OBJ_INSTANCE);
     instance->_class = _class;
     instance->fields = NULL;
-    instance->slots = _class->slot_count
-                          ? calloc((size_t)_class->slot_count, sizeof(Value))
-                          : NULL;
+    instance->slots = _class->slot_count ? (Value *)(instance + 1) : NULL;
     for (uint16_t i = 0; i < _class->slot_count; i++)
         instance->slots[i] = NEW_NIL();
     instance->owns_storage = TRUE;

@@ -465,6 +465,7 @@ VM *init_vm(Compiler *comp, const char *entry_name, bool is_main)
 
     vm->function = NULL;
     vm->active_native = NULL;
+    vm->receiver = NULL;
 
     vm->_kw_args = NEW_NIL();
 
@@ -541,6 +542,7 @@ void vm_reset(VM *vm, Compiler *comp)
     vm->open_upvalues = NULL;
     vm->function = NULL;
     vm->active_native = NULL;
+    vm->receiver = NULL;
 
     vm->_kw_args = NEW_NIL();
 
@@ -1204,6 +1206,19 @@ static Value _bind(VM *vm, Function *function, Object *instance)
     return NEW_OBJ(fn);
 }
 
+/* Invokes `method` on `receiver` without allocating a bound copy of a bytecode
+ * function. Natives keep the old path: they may read bound_source/instance. */
+static inline Value _invoke_method(VM *vm, Function *method, Object *receiver,
+                                   size_t argc, Value *argv, Value kw_args)
+{
+    if (FUNC_HAS_FLAG(method, FUNC_NATIVE))
+    {
+        Value bound = _bind(vm, method, receiver);
+        return call_func(vm, AS_FUN(bound), argc, argv, kw_args);
+    }
+    return call_method(vm, method, receiver, argc, argv, kw_args);
+}
+
 static Value _bind_callable(VM *vm, PiInstance *instance)
 {
     const uint64_t call_hash = 0;
@@ -1307,8 +1322,7 @@ static Value _call_methodNoArgs(VM *vm, Value receiver, const char *name)
         Object *target = IS_INSTANCE(receiver) || FUNC_HAS_FLAG(AS_FUN(method), FUNC_NATIVE)
                              ? AS_OBJ(receiver)
                              : NULL;
-        Value bound = _bind(vm, AS_FUN(method), target);
-        return call_func(vm, AS_FUN(bound), 0, NULL, NEW_NIL());
+        return _invoke_method(vm, AS_FUN(method), target, 0, NULL, NEW_NIL());
     }
 
     return receiver;
@@ -1329,8 +1343,7 @@ static Value _call_requiredMethodNoArgs(VM *vm, Value receiver, const char *name
     Object *target = IS_INSTANCE(receiver) || FUNC_HAS_FLAG(AS_FUN(method), FUNC_NATIVE)
                          ? AS_OBJ(receiver)
                          : NULL;
-    Value bound = _bind(vm, AS_FUN(method), target);
-    return call_func(vm, AS_FUN(bound), 0, NULL, NEW_NIL());
+    return _invoke_method(vm, AS_FUN(method), target, 0, NULL, NEW_NIL());
 }
 
 static bool _iteratorHasCustomMethod(VM *vm, Value receiver, const char *name)
@@ -1591,8 +1604,7 @@ static bool _call_methodWithArgs(VM *vm, Value receiver, const char *name,
     Object *target = IS_INSTANCE(receiver) || FUNC_HAS_FLAG(AS_FUN(method), FUNC_NATIVE)
                          ? AS_OBJ(receiver)
                          : NULL;
-    Value bound = _bind(vm, AS_FUN(method), target);
-    *result = call_func(vm, AS_FUN(bound), argc, args, NEW_NIL());
+    *result = _invoke_method(vm, AS_FUN(method), target, argc, args, NEW_NIL());
     return TRUE;
 }
 
@@ -1623,9 +1635,9 @@ static Value _construct(VM *vm, PiClass *_class, size_t argc, Value *argv, Value
     Value constructor;
     if (class_getMember(_class, "constructor", &constructor) && IS_FUN(constructor))
     {
-        Value bound = _bind(vm, AS_FUN(constructor), instance);
         _push_stack(vm, NEW_OBJ(instance));
-        Value result = call_func(vm, AS_FUN(bound), argc, argv, kw_args);
+        Value result = _invoke_method(vm, AS_FUN(constructor), instance,
+                                      argc, argv, kw_args);
         _pop_stack(vm);
 
         /* Match JavaScript: object returns replace the instance; primitives do not. */
@@ -1850,6 +1862,7 @@ void vm_run(VM *vm)
         vm->bp = frame->bp;                                                        \
         vm->sp = frame->sp;                                                        \
         vm->ip = frame->ip;                                                        \
+        vm->receiver = (Object *)frame->receiver;                                  \
                                                                                    \
         if (!frame->is_recursive)                                                  \
         {                                                                          \
@@ -1994,17 +2007,17 @@ OP_LOAD_LOCAL:
 
 OP_LOAD_SUPER:
     {
-        if (!FUNC_HAS_FLAG(function, FUNC_METHOD) || function->instance == NULL)
+        Object *receiver_obj = vm->receiver;
+        if (!receiver_obj || receiver_obj->type != OBJ_INSTANCE)
             vm_error(vm, "super is only available inside object methods.");
 
         if (!function->owner || function->owner->type != OBJ_CLASS)
             vm_error(vm, "super is only available inside a class method.");
-        PiInstance *instance = (PiInstance *)function->instance;
+        PiInstance *instance = (PiInstance *)receiver_obj;
         PiClass *owner = (PiClass *)function->owner;
         if (!owner->super)
             vm_error(vm, "Class has no superclass.");
         PiInstance *super_view = (PiInstance *)new_instance(owner->super);
-        free(super_view->slots);
         super_view->fields = instance->fields;
         super_view->slots = instance->slots;
         super_view->owns_storage = FALSE;
@@ -3165,6 +3178,8 @@ OP_CALL_FUNCTION:
                 frame->iters_top = vm->iter_sp;
                 frame->is_recursive = self_recursive;
                 frame->global_cache = vm->global_cache;
+                frame->receiver = vm->receiver;
+                vm->receiver = FUNC_HAS_FLAG(callee_fn, FUNC_METHOD) ? callee_fn->instance : NULL;
 
                 if (!self_recursive)
                 {
