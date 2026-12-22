@@ -75,6 +75,7 @@ extern BuiltinModule module_tensorMath;
 extern BuiltinModule module_tensorRandom;
 extern BuiltinModule module_tensorLinalg;
 extern BuiltinModule module_tensorStats;
+extern BuiltinModule module_tensorType;
 extern BuiltinModule module_netSocket;
 extern BuiltinModule module_image;        // image: Image loading and manipulation
 extern BuiltinModule module_imageFilters; // image.filters: Convolution, blur, edge detection, …

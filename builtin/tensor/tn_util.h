@@ -166,7 +166,7 @@ static inline TensorType _tnu_dtype(VM *vm, PiMap *kwargs, TensorType fallback)
 
 static inline bool _tnu_isFloatType(TensorType type)
 {
-    return type == TN_FLOAT32 || type == TN_FLOAT64;
+    return tensor_isFloatType(type);
 }
 
 // float types stay as they are, everything else becomes float64

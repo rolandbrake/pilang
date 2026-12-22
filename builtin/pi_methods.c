@@ -151,6 +151,30 @@ static NativeMethod native_methods[] = {
     {OBJ_TENSOR, "correlation", tn_correlation},
     {OBJ_TENSOR, "zscore", tn_zscore},
     {OBJ_TENSOR, "shuffle", tn_shuffle},
+    {OBJ_TENSOR, "to", tn_to},
+    {OBJ_TENSOR, "dtype", tn_dtype},
+    {OBJ_TENSOR, "is_float", tn_isFloat},
+    {OBJ_TENSOR, "isFloat", tn_isFloat},
+    {OBJ_TENSOR, "is_integer", tn_isInteger},
+    {OBJ_TENSOR, "isInteger", tn_isInteger},
+    {OBJ_TENSOR, "is_bool", tn_isBool},
+    {OBJ_TENSOR, "isBool", tn_isBool},
+    {OBJ_TENSOR, "float16", tn_float16},
+    {OBJ_TENSOR, "half", tn_float16},
+    {OBJ_TENSOR, "float32", tn_float32},
+    {OBJ_TENSOR, "float", tn_float32},
+    {OBJ_TENSOR, "float64", tn_float64},
+    {OBJ_TENSOR, "double", tn_float64},
+    {OBJ_TENSOR, "int8", tn_int8},
+    {OBJ_TENSOR, "uint8", tn_uint8},
+    {OBJ_TENSOR, "byte", tn_uint8},
+    {OBJ_TENSOR, "int16", tn_int16},
+    {OBJ_TENSOR, "short", tn_int16},
+    {OBJ_TENSOR, "int32", tn_int32},
+    {OBJ_TENSOR, "int", tn_int32},
+    {OBJ_TENSOR, "int64", tn_int64},
+    {OBJ_TENSOR, "long", tn_int64},
+    {OBJ_TENSOR, "bool", tn_bool},
 
     {OBJ_CONTEXT, "chart", pt3d_chart},
     {OBJ_CONTEXT, "clear", dw_clear},
@@ -244,18 +268,18 @@ NativeMethod *pi_nativeMethodFor(ObjectType type, const char *name)
         break;
     case OBJ_TENSOR:
         first = 69;
-        last = 133;
+        last = 160;
         break;
     case OBJ_CONTEXT:
-        first = 133;
-        last = 156;
+        first = 160;
+        last = 183;
         break;
     case OBJ_CHART3D:
-        first = 156;
-        last = 168;
+        first = 183;
+        last = 195;
         break;
     case OBJ_CHART:
-        first = 168;
+        first = 195;
         break;
     default:
         return NULL;

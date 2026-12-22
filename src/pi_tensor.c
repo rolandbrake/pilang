@@ -148,11 +148,27 @@ int tensor_compare(PiTensor *left, PiTensor *right)
     return 0;
 }
 
+const char *tensor_typeName(TensorType type)
+{
+    static const char *names[] = {
+        "float32", "float64", "int32", "int64", "bool", "float16",
+        "int8", "uint8", "int16"};
+    return type >= TN_FLOAT32 && type <= TN_INT16 ? names[type] : "unknown";
+}
+
+bool tensor_isFloatType(TensorType type)
+{
+    return type == TN_FLOAT16 || type == TN_FLOAT32 || type == TN_FLOAT64;
+}
+
+bool tensor_isIntegerType(TensorType type)
+{
+    return type == TN_INT8 || type == TN_UINT8 || type == TN_INT16 ||
+           type == TN_INT32 || type == TN_INT64;
+}
+
 char *tensor_format(PiTensor *tensor)
 {
-    static const char *dtype_names[] = {
-        "float32", "float64", "int32", "int64", "bool"};
-
     TensorStringBuilder sb;
     _tensor_sbInit(&sb, "tensor(");
     int indices[MAX_TENSOR_DIMS] = {0};
@@ -160,7 +176,7 @@ char *tensor_format(PiTensor *tensor)
     _tensor_appendValues(&sb, tensor, 0, indices);
 
     _tensor_sbAppend(&sb, ", dtype=");
-    _tensor_sbAppend(&sb, dtype_names[tensor->type]);
+    _tensor_sbAppend(&sb, tensor_typeName(tensor->type));
     _tensor_sbAppend(&sb, ", shape=(");
 
     for (int i = 0; i < tensor->ndim; i++)
@@ -184,13 +200,67 @@ static int _tensor_elemSize(TensorType type)
 {
     switch (type)
     {
+        case TN_FLOAT16: return sizeof(uint16_t);
         case TN_FLOAT32: return sizeof(float);
         case TN_FLOAT64: return sizeof(double);
+        case TN_INT8:    return sizeof(int8_t);
+        case TN_UINT8:   return sizeof(uint8_t);
+        case TN_INT16:   return sizeof(int16_t);
         case TN_INT32:   return sizeof(int32_t);
         case TN_INT64:   return sizeof(int64_t);
         case TN_BOOL:    return sizeof(uint8_t);
     }
     return sizeof(double);
+}
+
+static float _tensor_halfToFloat(uint16_t half)
+{
+    uint32_t sign = (uint32_t)(half & 0x8000) << 16;
+    uint32_t exponent = (half >> 10) & 0x1f;
+    uint32_t fraction = half & 0x03ff;
+    uint32_t bits;
+    if (exponent == 0)
+    {
+        if (fraction == 0)
+            bits = sign;
+        else
+        {
+            exponent = 113;
+            while ((fraction & 0x0400) == 0)
+            {
+                fraction <<= 1;
+                exponent--;
+            }
+            bits = sign | (exponent << 23) | ((fraction & 0x03ff) << 13);
+        }
+    }
+    else if (exponent == 31)
+        bits = sign | 0x7f800000 | (fraction << 13);
+    else
+        bits = sign | ((exponent + 112) << 23) | (fraction << 13);
+    float value;
+    memcpy(&value, &bits, sizeof(value));
+    return value;
+}
+
+static uint16_t _tensor_floatToHalf(float value)
+{
+    uint32_t bits;
+    memcpy(&bits, &value, sizeof(bits));
+    uint32_t sign = (bits >> 16) & 0x8000;
+    int exponent = (int)((bits >> 23) & 0xff) - 127 + 15;
+    uint32_t fraction = bits & 0x7fffff;
+    if (exponent <= 0)
+    {
+        if (exponent < -10)
+            return (uint16_t)sign;
+        fraction = (fraction | 0x800000) >> (1 - exponent);
+        return (uint16_t)(sign | ((fraction + 0x1000) >> 13));
+    }
+    if (exponent >= 31)
+        return (uint16_t)(sign | 0x7c00 | (fraction ? 0x0200 : 0));
+    return (uint16_t)(sign | ((uint32_t)exponent << 10) |
+                      ((fraction + 0x1000) >> 13));
 }
 
 static inline void *_tensor_rawData(const PiTensor *tensor)
@@ -203,8 +273,12 @@ static inline double _tensor_loadRaw(TensorType type, const void *data, int64_t 
 {
     switch (type)
     {
+        case TN_FLOAT16: return _tensor_halfToFloat(((const uint16_t *)data)[i]);
         case TN_FLOAT32: return ((const float *)data)[i];
         case TN_FLOAT64: return ((const double *)data)[i];
+        case TN_INT8:    return ((const int8_t *)data)[i];
+        case TN_UINT8:   return ((const uint8_t *)data)[i];
+        case TN_INT16:   return ((const int16_t *)data)[i];
         case TN_INT32:   return ((const int32_t *)data)[i];
         case TN_INT64:   return (double)((const int64_t *)data)[i];
         case TN_BOOL:    return ((const uint8_t *)data)[i] != 0;
@@ -216,8 +290,12 @@ static inline void _tensor_storeRaw(TensorType type, void *data, int64_t i, doub
 {
     switch (type)
     {
+        case TN_FLOAT16: ((uint16_t *)data)[i] = _tensor_floatToHalf((float)v); break;
         case TN_FLOAT32: ((float *)data)[i]   = (float)v;   break;
         case TN_FLOAT64: ((double *)data)[i]  = v;          break;
+        case TN_INT8:    ((int8_t *)data)[i]  = (int8_t)v;  break;
+        case TN_UINT8:   ((uint8_t *)data)[i] = (uint8_t)v; break;
+        case TN_INT16:   ((int16_t *)data)[i] = (int16_t)v; break;
         case TN_INT32:   ((int32_t *)data)[i] = (int32_t)v; break;
         case TN_INT64:   ((int64_t *)data)[i] = (int64_t)v; break;
         case TN_BOOL:    ((uint8_t *)data)[i] = v != 0.0;   break;
@@ -433,8 +511,12 @@ static double _tensor_getStorage(PiTensor *tensor, int64_t index)
 
     switch (tensor->type)
     {
+        case TN_FLOAT16: return _tensor_halfToFloat(root->data.f16[index]);
         case TN_FLOAT32: return ((float *)root->data.raw)[index];
         case TN_FLOAT64: return root->data.f64[index];
+        case TN_INT8:    return root->data.i8[index];
+        case TN_UINT8:   return root->data.u8[index];
+        case TN_INT16:   return root->data.i16[index];
         case TN_INT32:   return root->data.i32[index];
         case TN_INT64:   return (double)root->data.i64[index];
         case TN_BOOL:    return root->data.u8[index] != 0;
@@ -449,8 +531,12 @@ static void _tensor_setStorage(PiTensor *tensor, int64_t index, double value)
     PiTensor *root = tensor->base ? tensor->base : tensor;
     switch (tensor->type)
     {
+        case TN_FLOAT16: root->data.f16[index] = _tensor_floatToHalf((float)value); break;
         case TN_FLOAT32: ((float *)root->data.raw)[index] = (float)value; break;
         case TN_FLOAT64: root->data.f64[index] = value;                   break;
+        case TN_INT8:    root->data.i8[index] = (int8_t)value;            break;
+        case TN_UINT8:   root->data.u8[index] = (uint8_t)value;           break;
+        case TN_INT16:   root->data.i16[index] = (int16_t)value;          break;
         case TN_INT32:   root->data.i32[index] = (int32_t)value;          break;
         case TN_INT64:   root->data.i64[index] = (int64_t)value;          break;
         case TN_BOOL:    root->data.u8[index] = value != 0.0;             break;
@@ -659,8 +745,12 @@ Object *tensor_copy(PiTensor *tensor)
 
     switch (tensor->type)
     {
+        case TN_FLOAT16: TN_GATHER(uint16_t); break;
         case TN_FLOAT32: TN_GATHER(float);   break;
         case TN_FLOAT64: TN_GATHER(double);  break;
+        case TN_INT8:    TN_GATHER(int8_t);  break;
+        case TN_UINT8:   TN_GATHER(uint8_t); break;
+        case TN_INT16:   TN_GATHER(int16_t); break;
         case TN_INT32:   TN_GATHER(int32_t); break;
         case TN_INT64:   TN_GATHER(int64_t); break;
         case TN_BOOL:    TN_GATHER(uint8_t); break;

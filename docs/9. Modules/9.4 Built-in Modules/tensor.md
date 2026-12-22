@@ -3,7 +3,7 @@
 The `tensor` module provides multidimensional numeric arrays and operations.
 Common creation, shape, elementwise, and reduction functions are available on
 the root module. Specialized APIs live in `tensor.nn`, `tensor.math`,
-`tensor.random`, `tensor.linalg`, and `tensor.stats`.
+`tensor.random`, `tensor.linalg`, `tensor.stats`, and `tensor.type`.
 
 Because the module and its constructor share the name `tensor`, use
 `import tensor:t` to bind the module object. A plain `import tensor` binds the
@@ -49,6 +49,32 @@ import tensor:t
 
 println(t.arange(start=1, end=6, step=2)) // [1, 3, 5]
 println(t.linspace(0, 1, 5))               // [0, 0.25, 0.5, 0.75, 1]
+```
+
+## Dtypes and conversion
+
+Tensors have one dtype. The canonical dtype constants are `float16`,
+`float32`, `float64`, `int8`, `uint8`, `int16`, `int32`, `int64`, and `bool`.
+Aliases are `half`, `float`, `double`, `byte`, `short`, `int`, and `long`.
+
+`dtype(value)` reports the canonical dtype name, while `to(value, dtype)`
+returns a new tensor converted to the requested dtype. Both functions are
+available from `tensor` and `tensor.type`; tensors also expose `dtype()` and
+`to()` methods. Use `is_float`, `is_integer`, and `is_bool` to classify a
+dtype. The methods `float16()`, `float()`, `double()`, `short()`, `int()`,
+`long()`, and `bool()` are conversion shortcuts.
+
+```swift
+import tensor:t
+import tensor.type.{dtype, to}
+
+values = t.tensor([1.5, 2.25])
+half_values = to(values, t.float16)
+integers = values.long()
+
+println(dtype(half_values)) // "float16"
+println(integers.dtype())   // "int64"
+println(half_values.is_float())
 ```
 
 ## Shape and indexing

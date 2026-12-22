@@ -10,6 +10,7 @@
 #include "tn_linalg.h"
 #include "tn_reduce.h"
 #include "tn_stats.h"
+#include "tn_type.h"
 
 TensorType tn_dtypeFromValue(VM *vm, Value value);
 

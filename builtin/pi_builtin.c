@@ -139,6 +139,7 @@ BuiltinModule *builtin_modules[] = {
     &module_tensorRandom,
     &module_tensorLinalg,
     &module_tensorStats,
+    &module_tensorType,
 
 };
 

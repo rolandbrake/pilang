@@ -44,6 +44,15 @@ Elementwise operations include `add`, `sub`, `mult`, `div`, `pow`, `neg`,
 Tensor arithmetic operators remain available for elementwise arithmetic and
 broadcasting.
 
+## Dtypes
+
+`tensor.dtype(value)` returns a tensor's canonical dtype name. Convert a
+tensor with `tensor.to(value, dtype)` or `value.to(dtype)`. Available dtypes
+are `float16`, `float32`, `float64`, `int8`, `uint8`, `int16`, `int32`,
+`int64`, and `bool`, with aliases `half`, `float`, `double`, `byte`, `short`,
+`int`, and `long`. The `tensor.type` submodule exports `dtype`, `to`,
+`is_float`, `is_integer`, and `is_bool`.
+
 ## Specialized modules
 
 - `tensor.nn`: `linear`, `conv2d`, `avgpool2d`, `maxpool2d`, `relu`, `sigmoid`,

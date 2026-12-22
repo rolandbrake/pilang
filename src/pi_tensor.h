@@ -6,11 +6,15 @@
 
 typedef enum
 {
-    TN_FLOAT32,
-    TN_FLOAT64,
-    TN_INT32,
-    TN_INT64,
-    TN_BOOL,
+    TN_FLOAT32 = 0,
+    TN_FLOAT64 = 1,
+    TN_INT32 = 2,
+    TN_INT64 = 3,
+    TN_BOOL = 4,
+    TN_FLOAT16 = 5,
+    TN_INT8 = 6,
+    TN_UINT8 = 7,
+    TN_INT16 = 8,
 } TensorType;
 
 typedef struct PiTensor
@@ -18,11 +22,14 @@ typedef struct PiTensor
     Object object; // Object header
     union
     {
+        uint16_t *f16;   /* TN_FLOAT16 - IEEE 754 binary16                 */
         float   *f32;   /* TN_FLOAT32 - 32-bit IEEE float                  */
         double  *f64;   /* TN_FLOAT64 - 64-bit IEEE double                 */
+        int8_t  *i8;    /* TN_INT8 - 8-bit signed integer                  */
         int32_t *i32;   /* TN_INT32   - 32-bit signed integer              */
+        int16_t *i16;   /* TN_INT16 - 16-bit signed integer                */
         int64_t *i64;   /* TN_INT64   - 64-bit signed integer              */
-        uint8_t *u8;    /* TN_BOOL (0 or 1) */
+        uint8_t *u8;    /* TN_UINT8, TN_BOOL (0 or 1) */
         void    *raw;   /* untyped pointer used for float casts in getFlat */
 
     } data; // union for different data types
@@ -63,6 +70,9 @@ Object *new_tensor(int ndim, int *shape, TensorType type);
 Object *new_tensorUninit(int ndim, int *shape, TensorType type);
 Object *new_tensorView(PiTensor *source, int ndim, const int *shape,
                        const int *strides, int64_t offset);
+const char *tensor_typeName(TensorType type);
+bool tensor_isFloatType(TensorType type);
+bool tensor_isIntegerType(TensorType type);
 
 double    tensor_get(PiTensor *tensor, int *indices);
 void      tensor_set(PiTensor *tensor, int *indices, double value);

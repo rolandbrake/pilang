@@ -6,6 +6,7 @@
 #include "tn_linalg.h"
 #include "tn_reduce.h"
 #include "tn_stats.h"
+#include "tn_type.h"
 
 #include <math.h>
 
@@ -17,7 +18,7 @@ TensorType tn_dtypeFromValue(VM *vm, Value value)
 {
     if (!IS_NUM(value) || !isfinite(AS_NUM(value)) ||
         floor(AS_NUM(value)) != AS_NUM(value) ||
-        AS_NUM(value) < TN_FLOAT32 || AS_NUM(value) > TN_BOOL)
+        AS_NUM(value) < TN_FLOAT32 || AS_NUM(value) > TN_INT16)
         vm_error(vm, "dtype must be a tensor dtype constant.");
     return (TensorType)AS_NUM(value);
 }
@@ -84,14 +85,38 @@ static BuiltinFunc tensor_funcs[] = {
     {"std", tn_std},
     {"median", tn_median},
     {"cumsum", tn_cumsum},
+    {"to", tn_to},
+    {"dtype", tn_dtype},
+    {"is_float", tn_isFloat},
+    {"is_integer", tn_isInteger},
+    {"is_bool", tn_isBool},
 };
 
 static BuiltinConst tensor_consts[] = {
+    {"float16", NEW_NUM(TN_FLOAT16)},
     {"float32", NEW_NUM(TN_FLOAT32)},
     {"float64", NEW_NUM(TN_FLOAT64)},
+    {"int8", NEW_NUM(TN_INT8)},
+    {"uint8", NEW_NUM(TN_UINT8)},
+    {"int16", NEW_NUM(TN_INT16)},
     {"int32", NEW_NUM(TN_INT32)},
     {"int64", NEW_NUM(TN_INT64)},
     {"bool", NEW_NUM(TN_BOOL)},
+    {"half", NEW_NUM(TN_FLOAT16)},
+    {"float", NEW_NUM(TN_FLOAT32)},
+    {"double", NEW_NUM(TN_FLOAT64)},
+    {"byte", NEW_NUM(TN_UINT8)},
+    {"short", NEW_NUM(TN_INT16)},
+    {"int", NEW_NUM(TN_INT32)},
+    {"long", NEW_NUM(TN_INT64)},
+};
+
+static BuiltinFunc tensor_type_funcs[] = {
+    {"to", tn_to}, 
+    {"dtype", tn_dtype},
+    {"is_float", tn_isFloat}, 
+    {"is_integer", tn_isInteger},
+    {"is_bool", tn_isBool},
 };
 
 static BuiltinFunc tensor_nn_funcs[] = {
@@ -153,3 +178,4 @@ DEFINE_BUILTIN_MODULE(module_tensorMath, "tensor.math", tensor_math_funcs, NULL)
 DEFINE_BUILTIN_MODULE(module_tensorRandom, "tensor.random", tensor_random_funcs, NULL);
 DEFINE_BUILTIN_MODULE(module_tensorLinalg, "tensor.linalg", tensor_linalg_funcs, NULL);
 DEFINE_BUILTIN_MODULE(module_tensorStats, "tensor.stats", tensor_stats_funcs, NULL);
+DEFINE_BUILTIN_MODULE(module_tensorType, "tensor.type", tensor_type_funcs, tensor_consts);

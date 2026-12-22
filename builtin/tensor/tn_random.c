@@ -76,7 +76,7 @@ static TensorType _tn_randFloatType(VM *vm, const char *fname, PiMap *kwargs)
 {
     TensorType type = _tnu_dtype(vm, kwargs, TN_FLOAT64);
     if (!_tnu_isFloatType(type))
-        vm_errorf(vm, "tensor.%s dtype must be float32 or float64.", fname);
+        vm_errorf(vm, "tensor.%s dtype must be a floating-point dtype.", fname);
     return type;
 }
 

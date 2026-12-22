@@ -1,0 +1,17 @@
+import tensor:t
+import tensor.{tensor}
+import tensor.type.{to, dtype, is_float, is_integer, is_bool}
+
+values = tensor([1.5, 2.25])
+half_values = to(values, t.float16)
+assert(dtype(half_values) == "float16" && half_values.is_float(),
+       "tensor.type should report and identify float16 tensors")
+assert(half_values[0] > 1.49 && half_values[0] < 1.51,
+       "float16 conversion should preserve representable values")
+
+long_values = values.long()
+assert(long_values.dtype() == "int64" && long_values.is_integer() &&
+       long_values[0] == 1,
+       "tensor.long should convert values to int64")
+assert(tensor([0, 1]).bool().is_bool(),
+       "tensor.bool should convert values to boolean tensors")

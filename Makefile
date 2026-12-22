@@ -68,6 +68,7 @@ COMMON_BUILTIN_SRCS := \
 	builtin/tensor/tn_linalg.c \
 	builtin/tensor/tn_reduce.c \
 	builtin/tensor/tn_stats.c \
+	builtin/tensor/tn_type.c \
 	builtin/pi_type.c \
 	builtin/pi_random.c \
 	builtin/pi_lang.c \
