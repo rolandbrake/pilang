@@ -33,7 +33,7 @@ EM_JS(void, _web_canvas_init, (int w, int h), {
     addEventListener('keydown', e => { Module.piKeys[e.keyCode] = true; });
     addEventListener('keyup', e => { Module.piKeys[e.keyCode] = false; });
 
-    c.onmousemove = e =>
+    const updateMousePosition = e =>
     {
         const r = c.getBoundingClientRect();
 
@@ -44,13 +44,17 @@ EM_JS(void, _web_canvas_init, (int w, int h), {
             (e.clientY - r.top) * c.height / r.height;
     };
 
+    c.onmousemove = updateMousePosition;
+
     c.onmousedown = e =>
     {
+        updateMousePosition(e);
         Module.piMouse.left = e.button === 0;
     };
 
     c.onmouseup = e =>
     {
+        updateMousePosition(e);
         if (e.button === 0)
         {
             Module.piMouse.left = false;
@@ -119,8 +123,6 @@ EM_JS(void, _web_canvas_text,
               (italic ? "italic " : "") +
               size + 'px "' + font + '", monospace';
 
-          c.textBaseline = 'top';
-
           c.textAlign =
               (a === 'center' || a === 'middle')
                   ? 'center'
@@ -128,17 +130,86 @@ EM_JS(void, _web_canvas_text,
                   ? 'right'
                   : 'left';
 
-          if (a === 'middle')
-          {
-              y -= size / 2;
-          }
+          const metrics = c.measureText(UTF8ToString(text));
+          const height = metrics.actualBoundingBoxAscent +
+                         metrics.actualBoundingBoxDescent || size;
+          c.textBaseline = 'top';
+
+          if (a === 'center' || a === 'middle')
+              y -= height / 2;
           else if (a === 'bottom')
           {
-              y -= size;
+              y -= height;
           }
 
           c.fillText(UTF8ToString(text), x, y);
 
+          c.restore();
+      });
+
+EM_JS(void, _web_canvas_clear, (int color, double alpha), {
+    const c = Module.piCtx;
+    c.save();
+    c.globalAlpha = alpha;
+    c.fillStyle = '#' + (color >>> 0).toString(16).padStart(6, '0').slice(-6);
+    c.fillRect(0, 0, Module.canvas.width, Module.canvas.height);
+    c.restore();
+});
+
+EM_JS(void, _web_canvas_rect,
+      (double x, double y, double w, double h, int color, int filled, double alpha), {
+          const c = Module.piCtx;
+          c.save();
+          c.globalAlpha = alpha;
+          c.strokeStyle = c.fillStyle = '#' +
+              (color >>> 0).toString(16).padStart(6, '0').slice(-6);
+          if (filled) c.fillRect(x, y, w, h);
+          else c.strokeRect(x, y, w, h);
+          c.restore();
+      });
+
+EM_JS(void, _web_canvas_circle,
+      (double x, double y, double radius, int color, int filled, double alpha), {
+          const c = Module.piCtx;
+          c.save();
+          c.globalAlpha = alpha;
+          c.strokeStyle = c.fillStyle = '#' +
+              (color >>> 0).toString(16).padStart(6, '0').slice(-6);
+          c.beginPath();
+          c.arc(x, y, radius, 0, Math.PI * 2);
+          if (filled) c.fill();
+          else c.stroke();
+          c.restore();
+      });
+
+EM_JS(void, _web_canvas_line,
+      (double x1, double y1, double x2, double y2, int color, double alpha), {
+          const c = Module.piCtx;
+          c.save();
+          c.globalAlpha = alpha;
+          c.strokeStyle = '#' + (color >>> 0).toString(16).padStart(6, '0').slice(-6);
+          c.beginPath();
+          c.moveTo(x1, y1);
+          c.lineTo(x2, y2);
+          c.stroke();
+          c.restore();
+      });
+
+EM_JS(void, _web_canvas_polygon,
+      (const float *points, int count, int color, int filled, double alpha), {
+          if (count < 2) return;
+          const c = Module.piCtx, p = points >> 2;
+          c.save();
+          c.globalAlpha = alpha;
+          c.strokeStyle = c.fillStyle = '#' +
+              (color >>> 0).toString(16).padStart(6, '0').slice(-6);
+          c.beginPath();
+          c.moveTo(HEAPF32[p], HEAPF32[p + 1]);
+          for (let i = 1; i < count; i++)
+              c.lineTo(HEAPF32[p + i * 2], HEAPF32[p + i * 2 + 1]);
+          c.closePath();
+          if (filled) c.fill();
+          else c.stroke();
           c.restore();
       });
 
@@ -320,8 +391,10 @@ static int _web_runFrame(void)
     if (ctx->running && !IS_NIL(ctx->frame_callback))
     {
         vm->running = TRUE;
+        vm->in_frame_callback = TRUE;
         Value args[1] = {NEW_OBJ((Object *)ctx)};
         call_func(vm, AS_FUN(ctx->frame_callback), 1, args, NEW_NIL());
+        vm->in_frame_callback = FALSE;
         if (!vm->running)
         {
             EM_ASM({ window.__piFrameStop = "vm"; });
@@ -1141,8 +1214,12 @@ Value dw_clear(VM *vm, int argc, Value *argv)
         vm_error(vm, "clear() takes a canvas as first argument");
 
     int color = (argc > 1) ? as_number(argv[1]) : 0x000000;
+#ifdef __EMSCRIPTEN__
+    _web_canvas_clear(color, ctx->alpha);
+#else
     _set_color(ctx->renderer, color, ctx->alpha);
     SDL_RenderClear((SDL_Renderer *)ctx->renderer);
+#endif
     ctx->plot_subplots_cleared = FALSE;
 
     return argv[0];
@@ -1202,8 +1279,12 @@ Value dw_pixel(VM *vm, int argc, Value *argv)
     int color = (argc > 3) ? as_number(argv[3]) : 0xffffff;
 
     _transform(ctx, &x, &y);
+#ifdef __EMSCRIPTEN__
+    _web_canvas_rect(x, y, 1, 1, color, TRUE, ctx->alpha);
+#else
     _set_color(ctx->renderer, color, ctx->alpha);
     SDL_RenderDrawPoint((SDL_Renderer *)ctx->renderer, (int)x, (int)y);
+#endif
 
     return argv[0];
 }
@@ -1226,8 +1307,12 @@ Value dw_line(VM *vm, int argc, Value *argv)
 
     _transform(ctx, &x1, &y1);
     _transform(ctx, &x2, &y2);
+#ifdef __EMSCRIPTEN__
+    _web_canvas_line(x1, y1, x2, y2, color, ctx->alpha);
+#else
     _set_color(ctx->renderer, color, ctx->alpha);
     SDL_RenderDrawLine((SDL_Renderer *)ctx->renderer, (int)x1, (int)y1, (int)x2, (int)y2);
+#endif
 
     return argv[0];
 }
@@ -1322,7 +1407,6 @@ Value dw_rect(VM *vm, int argc, Value *argv)
 
     _transform(ctx, &x1, &y1);
     _transform(ctx, &x2, &y2);
-    _set_color(ctx->renderer, color, ctx->alpha);
 
     // Calculate _transformed rectangle
     float min_x = fminf(x1, x2);
@@ -1332,10 +1416,15 @@ Value dw_rect(VM *vm, int argc, Value *argv)
 
     SDL_FRect rect = {min_x, min_y, max_x - min_x, max_y - min_y};
 
+#ifdef __EMSCRIPTEN__
+    _web_canvas_rect(rect.x, rect.y, rect.w, rect.h, color, filled, ctx->alpha);
+#else
+    _set_color(ctx->renderer, color, ctx->alpha);
     if (filled)
         SDL_RenderFillRectF((SDL_Renderer *)ctx->renderer, &rect);
     else
         SDL_RenderDrawRectF((SDL_Renderer *)ctx->renderer, &rect);
+#endif
 
     return argv[0];
 }
@@ -1387,8 +1476,22 @@ Value dw_polygon(VM *vm, int argc, Value *argv)
     int color = (argc > 2) ? as_number(argv[2]) : 0xffffff;
     bool filled = (argc > 3) ? as_bool(argv[3]) : FALSE;
 
+#ifdef __EMSCRIPTEN__
+    float *web_points = (float *)malloc((size_t)point_count * 2 * sizeof(float));
+    if (!web_points)
+    {
+        free(points);
+        vm_error(vm, "Out of memory for polygon points");
+    }
+    for (int i = 0; i < point_count; i++)
+    {
+        web_points[i * 2] = points[i].x;
+        web_points[i * 2 + 1] = points[i].y;
+    }
+    _web_canvas_polygon(web_points, point_count, color, filled, ctx->alpha);
+    free(web_points);
+#else
     _set_color(ctx->renderer, color, ctx->alpha);
-
     if (filled)
     {
         // For filled polygon, we need to triangulate or use a different approach
@@ -1435,6 +1538,7 @@ Value dw_polygon(VM *vm, int argc, Value *argv)
                             points[point_count - 1].x, points[point_count - 1].y,
                             points[0].x, points[0].y);
     }
+#endif
 
     free(points);
     return argv[0];
@@ -1464,12 +1568,15 @@ Value dw_circle(VM *vm, int argc, Value *argv)
     if (final_radius < 1)
         final_radius = 1;
 
+#ifdef __EMSCRIPTEN__
+    _web_canvas_circle(x, y, final_radius, color, filled, ctx->alpha);
+#else
     _set_color(ctx->renderer, color, ctx->alpha);
-
     if (filled)
         _draw_filledCircle((SDL_Renderer *)ctx->renderer, (int)x, (int)y, final_radius);
     else
         _draw_circle((SDL_Renderer *)ctx->renderer, (int)x, (int)y, final_radius);
+#endif
 
     return argv[0];
 }

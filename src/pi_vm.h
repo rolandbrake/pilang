@@ -80,21 +80,22 @@ typedef int InterruptFlag;
     } while (0)
 
 #ifdef __EMSCRIPTEN__
-#define VM_BROWSER_YIELD()                                      \
-    do                                                          \
-    {                                                           \
-        if (!vm->running)                                       \
-        {                                                       \
-            VM_SYNC_PC();                                       \
-            goto L_VM_DONE;                                     \
-        }                                                       \
-        if (++browser_steps >= BROWSER_YIELD_STEPS)             \
-        {                                                       \
-            browser_steps = 0;                                  \
-            VM_SYNC_PC();                                       \
-            emscripten_sleep(0);                                \
-            VM_DISPATCH_SLOW();                                 \
-        }                                                       \
+#define VM_BROWSER_YIELD()                          \
+    do                                              \
+    {                                               \
+        if (!vm->running)                           \
+        {                                           \
+            VM_SYNC_PC();                           \
+            goto L_VM_DONE;                         \
+        }                                           \
+        if (!vm->in_frame_callback &&               \
+            ++browser_steps >= BROWSER_YIELD_STEPS) \
+        {                                           \
+            browser_steps = 0;                      \
+            VM_SYNC_PC();                           \
+            emscripten_sleep(0);                    \
+            VM_DISPATCH_SLOW();                     \
+        }                                           \
     } while (0)
 #else
 #define VM_BROWSER_YIELD() do { } while (0)
@@ -171,8 +172,9 @@ typedef struct VM
 
     UpValue *open_upvalues; // linked list of open upvalues used in nested functions.
 
-    bool running;         // Flag indicating whether the VM is currently executing code.
-    pthread_mutex_t lock; // Mutex for thread synchronization.
+    bool running;           // Flag indicating whether the VM is currently executing code.
+    bool in_frame_callback; // A draw frame already runs inside requestAnimationFrame.
+    pthread_mutex_t lock;   // Mutex for thread synchronization.
 
     double fps; // Frames per second (used for performance measurement in graphical applications).
 

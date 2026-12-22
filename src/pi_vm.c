@@ -449,6 +449,7 @@ VM *init_vm(Compiler *comp, const char *entry_name, bool is_main)
     vm->frame_sp = 0;
 
     vm->running = TRUE;
+    vm->in_frame_callback = FALSE;
 
     vm->fps = TARGET_FPS;
 
@@ -530,6 +531,7 @@ void vm_reset(VM *vm, Compiler *comp)
     vm->frame_sp = 0;
 
     vm->running = TRUE;
+    vm->in_frame_callback = FALSE;
 
     vm->gc_bytes = gc_recountBytes(vm);
     vm->next_gc_bytes = vm->gc_bytes + GC_INITIAL_BYTES;
