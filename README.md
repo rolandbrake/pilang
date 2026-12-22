@@ -395,7 +395,7 @@ See [`benchmark/README.md`](benchmark/README.md) for the included workloads and 
 ## Project Layout
 
 - `pi_*.c`, `pi_*.h`: core compiler, parser, VM, values, objects, modules, and runtime internals.
-- `builtin/`: built-in native modules.
+- `src/builtin/`: built-in native modules.
 - `libs/`: Pilang libraries written in `.pi`.
 - `ML/`: numerical and machine-learning experiments written in Pilang.
 - `release/`: local build outputs.

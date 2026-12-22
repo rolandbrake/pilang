@@ -23,8 +23,8 @@ WEB_JS ?= $(RELEASE_DIR)/pilang.js
 WEB_WASM ?= $(RELEASE_DIR)/pilang.wasm
 WEB_DATA ?= $(RELEASE_DIR)/pilang.data
 WEB_FONT_TARGET := $(RELEASE_DIR)/resources/JetBrainsMono-Light.ttf
-SHADER_HEADER := builtin/draw3d/generated_shaders.h
-SHADER_SOURCES := builtin/draw3d/shaders/default.vert builtin/draw3d/shaders/default.frag
+SHADER_HEADER := src/builtin/draw3d/generated_shaders.h
+SHADER_SOURCES := src/builtin/draw3d/shaders/default.vert src/builtin/draw3d/shaders/default.frag
 
 CORE_SRCS := \
 	src/pi_main.c \
@@ -50,54 +50,54 @@ CORE_SRCS := \
 	src/pi_build.c
 
 COMMON_BUILTIN_SRCS := \
-	builtin/pi_math.c \
-	builtin/pi_stats.c \
-	builtin/pi_time.c \
-	builtin/_pi_string.c \
-	builtin/pi_io.c \
-	builtin/pi_fs.c \
-	builtin/pi_sys.c \
-	builtin/pi_col.c \
-	builtin/pi_func.c \
-	builtin/tensor/pi_tensor.c \
-	builtin/tensor/tn_create.c \
-	builtin/tensor/tn_shape.c \
-	builtin/tensor/tn_math.c \
-	builtin/tensor/tn_nn.c \
-	builtin/tensor/tn_random.c \
-	builtin/tensor/tn_linalg.c \
-	builtin/tensor/tn_reduce.c \
-	builtin/tensor/tn_stats.c \
-	builtin/tensor/tn_type.c \
-	builtin/pi_type.c \
-	builtin/pi_random.c \
-	builtin/pi_lang.c \
-	builtin/pi_loon.c \
-	builtin/pi_obj.c \
-	builtin/pi_methods.c \
-	builtin/pi_builtin.c
+	src/builtin/pi_math.c \
+	src/builtin/pi_stats.c \
+	src/builtin/pi_time.c \
+	src/builtin/_pi_string.c \
+	src/builtin/pi_io.c \
+	src/builtin/pi_fs.c \
+	src/builtin/pi_sys.c \
+	src/builtin/pi_col.c \
+	src/builtin/pi_func.c \
+	src/builtin/tensor/pi_tensor.c \
+	src/builtin/tensor/tn_create.c \
+	src/builtin/tensor/tn_shape.c \
+	src/builtin/tensor/tn_math.c \
+	src/builtin/tensor/tn_nn.c \
+	src/builtin/tensor/tn_random.c \
+	src/builtin/tensor/tn_linalg.c \
+	src/builtin/tensor/tn_reduce.c \
+	src/builtin/tensor/tn_stats.c \
+	src/builtin/tensor/tn_type.c \
+	src/builtin/pi_type.c \
+	src/builtin/pi_random.c \
+	src/builtin/pi_lang.c \
+	src/builtin/pi_loon.c \
+	src/builtin/pi_obj.c \
+	src/builtin/pi_methods.c \
+	src/builtin/pi_builtin.c
 
 IMAGE_SRCS := \
-	builtin/image/pi_image.c \
-	builtin/image/pi_filters.c \
-	builtin/image/pi_color.c
+	src/builtin/image/pi_image.c \
+	src/builtin/image/pi_filters.c \
+	src/builtin/image/pi_color.c
 
 AUDIO_SRCS := \
-	builtin/audio/pi_audio.c
+	src/builtin/audio/pi_audio.c
 
 NATIVE_EXTRA_SRCS := \
-	builtin/net/pi_socket.c \
-	builtin/pi_os.c \
-	builtin/pi_draw.c \
-	builtin/pi_draw3d.c \
-	builtin/pi_plot.c \
-	builtin/pi_plot3d.c \
+	src/builtin/net/pi_socket.c \
+	src/builtin/pi_os.c \
+	src/builtin/pi_draw.c \
+	src/builtin/pi_draw3d.c \
+	src/builtin/pi_plot.c \
+	src/builtin/pi_plot3d.c \
 	$(IMAGE_SRCS) \
 	$(AUDIO_SRCS)
 
 NATIVE_SRCS := $(CORE_SRCS) $(COMMON_BUILTIN_SRCS) $(NATIVE_EXTRA_SRCS)
 WEB_SRCS := $(CORE_SRCS) $(COMMON_BUILTIN_SRCS) \
-	builtin/pi_draw.c builtin/pi_plot.c builtin/pi_plot3d.c $(IMAGE_SRCS) $(AUDIO_SRCS)
+	src/builtin/pi_draw.c src/builtin/pi_plot.c src/builtin/pi_plot3d.c $(IMAGE_SRCS) $(AUDIO_SRCS)
 
 CSTD ?= -std=c23
 # WARNINGS ?= -Wall -Wextra
@@ -186,7 +186,7 @@ $(RELEASE_DIR):
 	$(MKDIR)
 
 $(SHADER_HEADER): $(SHADER_SOURCES) tools/embed_shaders.py
-	python tools/embed_shaders.py $@ builtin/draw3d/shaders/default.vert builtin/draw3d/shaders/default.frag
+	python tools/embed_shaders.py $@ src/builtin/draw3d/shaders/default.vert src/builtin/draw3d/shaders/default.frag
 
 ifeq ($(USE_POWERSHELL),1)
 WEB_FONT_COPY = powershell -NoProfile -Command "New-Item -ItemType Directory -Force '$(RELEASE_DIR)/resources' | Out-Null; Copy-Item 'resources/JetBrainsMono-Light.ttf' '$(WEB_FONT_TARGET)' -Force"

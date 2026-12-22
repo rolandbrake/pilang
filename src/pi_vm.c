@@ -29,7 +29,7 @@
 
 volatile InterruptFlag interrupt_requested = 0;
 
-/* tensor dot / matrix product, implemented in builtin/tensor/tn_math.c */
+/* tensor dot / matrix product, implemented in src/builtin/tensor/tn_math.c */
 Value tn_dot(VM *vm, int argc, Value *argv);
 
 static void _add_objectClassMembers(PiClass *klass);

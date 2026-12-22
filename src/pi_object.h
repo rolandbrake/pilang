@@ -429,8 +429,8 @@ typedef struct PiContext
     void *font; // default font
     void *_transform_stack;
 
-    void *userdata;    /* PiDraw extra state (_transform stack, font, fps); owned by builtin/pi_draw.c */
-    void *image_cache; /* PiDraw cached SDL textures; owned by builtin/pi_draw.c */
+    void *userdata;    /* PiDraw extra state (_transform stack, font, fps); owned by src/builtin/pi_draw.c */
+    void *image_cache; /* PiDraw cached SDL textures; owned by src/builtin/pi_draw.c */
 
     Value frame_callback;
     struct VM *vm;
