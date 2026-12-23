@@ -1632,6 +1632,9 @@ static bool _iterator_nextOne(VM *vm, PiIterator *iterator, Value *out)
     }
     case PI_ITER_MAP:
     {
+        if (_ht_invalidated(&iterator->state.table))
+            vm_error(vm, "Collection changed size during iteration.");
+
         if (!_ht_next(&iterator->state.table))
             return FALSE;
         char *key = strdup(iterator->state.table.key);
@@ -1665,6 +1668,10 @@ static bool _iterator_nextOne(VM *vm, PiIterator *iterator, Value *out)
     case PI_ITER_OBJECT_FIELDS:
         if (IS_INSTANCE(iterable) && !AS_INSTANCE(iterable)->fields)
             return FALSE;
+
+        if (_ht_invalidated(&iterator->state.table))
+            vm_error(vm, "Collection changed size during iteration.");
+
         if (!_ht_next(&iterator->state.table))
             return FALSE;
         *out = *(Value *)iterator->state.table.value;
@@ -3848,6 +3855,7 @@ OP_PUSH_CLASS:
             }
         }
         HT_Iterator member_it = _ht_iterator(members);
+
         while (_ht_next(&member_it))
         {
             Value *member = (Value *)member_it.value;
@@ -4533,6 +4541,7 @@ OP_IMPORT_ALL:
         HT_Table *table = _module->table;
 
         HT_Iterator it = _ht_iterator(table);
+
         while (_ht_next(&it))
         {
             const char *key = it.key;

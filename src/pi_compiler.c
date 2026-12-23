@@ -147,7 +147,7 @@ static Context *_create_context(bool is_function, List *code, char *fun_name)
         f_count++;
     }
     else
-        context->fun_name = fun_name;
+        context->fun_name = fun_name ? strdup(fun_name) : NULL;
 
     return context;
 }

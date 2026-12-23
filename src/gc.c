@@ -416,7 +416,6 @@ static void _mark_references(Object *obj)
     case OBJ_CODE:
     {
         ObjCode *code = (ObjCode *)obj;
-        mark_list(code->data);
         mark_list(code->param_names);
         for (int i = 0; i < code->member_cache_count; i++)
             if (code->member_caches[i].valid && code->member_caches[i].cached_class)
@@ -809,4 +808,3 @@ void run_gc(VM *vm)
 
     sweep(vm);
 }
-

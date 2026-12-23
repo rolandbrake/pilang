@@ -1,283 +1,248 @@
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <stdint.h>
-#include <stdbool.h>
 #include "pi_table.h"
 
-static inline uint32_t _next_pow2(uint32_t v)
+/*
+ * Rebuild into new_cap buckets, dropping tombstones, order[] holes and dead keys.
+ * The old buffers are returned, not freed: the caller's key or value may point
+ * into them.
+ */
+static bool _rehash(HT_Table *t, uint32_t new_cap, char **old_items, char **old_keys)
 {
-    if (v == 0)
-        return 1;
-    v--;
-    v |= v >> 1;
-    v |= v >> 2;
-    v |= v >> 4;
-    v |= v >> 8;
-    v |= v >> 16;
-    return v + 1;
+    size_t live_bytes = 0;
+    for (uint32_t i = 0; i < t->order_size; i++)
+        if (t->order[i] != HT_HOLE)
+            live_bytes += strlen(t->keys_buf + HT_SLOT(t, t->order[i])->key_idx) + 1;
+
+    uint32_t keys_cap = 64;
+    while (keys_cap < live_bytes)
+        keys_cap *= 2;
+
+    char *items = calloc(new_cap, t->item_stride);
+    char *keys = malloc(keys_cap);
+    if (!items || !keys)
+    {
+        free(items);
+        free(keys);
+        return false;
+    }
+
+    uint32_t mask = new_cap - 1, n = 0, off = 0;
+    for (uint32_t i = 0; i < t->order_size; i++)
+    {
+        if (t->order[i] == HT_HOLE)
+            continue;
+        HT_Item *old = HT_SLOT(t, t->order[i]);
+        uint32_t idx = (uint32_t)(old->hash & mask);
+        HT_Item *ns;
+        while ((ns = (HT_Item *)(items + (size_t)idx * t->item_stride))->ref != HT_REF_EMPTY)
+            idx = (idx + 1) & mask;
+        memcpy(ns, old, t->item_stride);
+
+        uint32_t len = (uint32_t)strlen(t->keys_buf + old->key_idx) + 1;
+        memcpy(keys + off, t->keys_buf + old->key_idx, len);
+        ns->key_idx = off;
+        off += len;
+
+        t->order[n] = idx; /* safe in place: n <= i */
+        ns->ref = ++n;
+    }
+
+    if (n != t->order_size) /* holes removed, so positions moved */
+        t->compactions++;
+
+    *old_items = t->items;
+    *old_keys = t->keys_buf;
+    t->items = items;
+    t->keys_buf = keys;
+    t->keys_cap = keys_cap;
+    t->keys_used = off;
+    t->capacity = new_cap;
+    t->order_size = n;
+    t->used = t->size;
+    t->version++;
+    return true;
 }
 
-/*
- * append_key - intern a key string into keys_buf.
- * Returns the Byte offset of the stored key, or UINT32_MAX on OOM.
- */
-static uint32_t _append_key(HT_Table *table, const char *key)
+/* Returns the key's offset in keys_buf, or UINT32_MAX on OOM. */
+static uint32_t _append_key(HT_Table *t, const char *key)
 {
-    uint32_t needed = (uint32_t)strlen(key) + 1;
-    if (table->keys_used + needed > table->keys_cap)
+    uint32_t len = (uint32_t)strlen(key) + 1;
+    uint32_t off = t->keys_used;
+
+    if (len > HT_MAX_KEY_BYTES - off)
+        return UINT32_MAX;
+
+    if (off + len > t->keys_cap)
     {
-        uint32_t new_cap = table->keys_cap ? table->keys_cap * 2 : 64;
-        while (new_cap < table->keys_used + needed)
-            new_cap *= 2;
-        char *nb = realloc(table->keys_buf, new_cap);
+        uint32_t cap = t->keys_cap ? t->keys_cap * 2 : 64;
+        while (cap < off + len)
+            cap *= 2;
+        char *nb = malloc(cap);
         if (!nb)
             return UINT32_MAX;
-        table->keys_buf = nb;
-        table->keys_cap = new_cap;
+        if (off)
+            memcpy(nb, t->keys_buf, off);
+        memcpy(nb + off, key, len); /* before free: key may be in keys_buf */
+        free(t->keys_buf);
+        t->keys_buf = nb;
+        t->keys_cap = cap;
     }
-    uint32_t off = table->keys_used;
-    memcpy(table->keys_buf + off, key, needed);
-    table->keys_used += needed;
+    else
+        memcpy(t->keys_buf + off, key, len);
+
+    t->keys_used += len;
     return off;
 }
 
-/*
- * push_order - record slot_idx in insertion-order array.
- */
-static bool _push_order(HT_Table *table, uint32_t slot_idx)
+static bool _reserve_order(HT_Table *t)
 {
-    if (table->order_size == table->order_cap)
-    {
-        uint32_t new_cap = table->order_cap ? table->order_cap * 2 : 8;
-        uint32_t *nb = realloc(table->order, new_cap * sizeof(uint32_t));
-        if (!nb)
-            return FALSE;
-        table->order = nb;
-        table->order_cap = new_cap;
-    }
-    table->order[table->order_size++] = slot_idx;
-    return TRUE;
+    if (t->order_size < t->order_cap)
+        return true;
+    uint32_t cap = t->order_cap ? t->order_cap * 2 : 8;
+    uint32_t *nb = realloc(t->order, cap * sizeof(uint32_t));
+    if (!nb)
+        return false;
+    t->order = nb;
+    t->order_cap = cap;
+    return true;
+}
+
+/* Insert a key that is known to be absent. */
+static bool _insert(HT_Table *t, const char *key, uint64_t hash, const void *value)
+{
+    if (!_reserve_order(t))
+        return false;
+
+    uint32_t mask = t->capacity - 1;
+    uint32_t idx = (uint32_t)(hash & mask);
+    while (HT_IS_LIVE(HT_SLOT(t, idx)))
+        idx = (idx + 1) & mask;
+
+    uint32_t key_off = _append_key(t, key);
+    if (key_off == UINT32_MAX)
+        return false;
+
+    HT_Item *slot = HT_SLOT(t, idx);
+    if (slot->ref == HT_REF_EMPTY)
+        t->used++;
+    slot->hash = hash;
+    slot->key_idx = key_off;
+    memcpy(HT_SLOTVALUE(slot), value, t->i_size);
+    t->order[t->order_size] = idx;
+    slot->ref = ++t->order_size;
+    t->size++;
+    t->version++;
+    return true;
 }
 
 HT_Table *ht_create(size_t i_size)
 {
-    HT_Table *table = calloc(1, sizeof(HT_Table));
-    if (!table)
+    HT_Table *t = calloc(1, sizeof(HT_Table));
+    if (!t)
         return NULL;
 
-    table->i_size = i_size;
-    table->item_stride = sizeof(HT_Item) + i_size;
-    table->capacity = HT_INIT_CAP;
-
-    table->items = calloc(HT_INIT_CAP, table->item_stride);
-    if (!table->items)
+    t->i_size = i_size;
+    t->item_stride = (sizeof(HT_Item) + i_size + 7) & ~(size_t)7;
+    t->capacity = HT_INIT_CAP;
+    t->items = calloc(HT_INIT_CAP, t->item_stride);
+    if (!t->items)
     {
-        free(table);
+        free(t);
         return NULL;
     }
-
-    /* keys_buf and order are grown lazily */
-    return table;
+    return t;
 }
 
-void ht_free(HT_Table *table)
+void ht_free(HT_Table *t)
 {
-    if (!table)
+    if (!t)
         return;
-    free(table->items);
-    free(table->keys_buf);
-    free(table->order);
-    free(table);
+    free(t->items);
+    free(t->keys_buf);
+    free(t->order);
+    free(t);
 }
 
-bool ht_expand(HT_Table *table)
+bool ht_expand(HT_Table *t)
 {
-    uint32_t new_cap = table->capacity * 2;
-    char *new_items = calloc(new_cap, table->item_stride);
-    if (!new_items)
-        return FALSE;
-
-    uint32_t new_mask = new_cap - 1;
-    uint32_t new_order_size = 0;
-
-    /*
-     * Rehash: walk order[] instead of the full bucket array so we naturally
-     * compact away tombstones from order[] during expand.
-     */
-    for (uint32_t oi = 0; oi < table->order_size; oi++)
-    {
-        HT_Item *old_slot = HT_SLOT(table, table->order[oi]);
-        if (!(old_slot->flags & HT_FLAG_LIVE))
-            continue; /* tombstone - drop from order */
-
-        /* find new slot */
-        uint32_t idx = (uint32_t)(old_slot->hash & new_mask);
-        while (1)
-        {
-            HT_Item *ns = (HT_Item *)(new_items + (size_t)idx * table->item_stride);
-            if (!(ns->flags & HT_FLAG_LIVE))
-            {
-                /* copy header + inline value in one shot */
-                memcpy(ns, old_slot, table->item_stride);
-                table->order[new_order_size++] = idx;
-                break;
-            }
-            idx = (idx + 1) & new_mask;
-        }
-    }
-
-    free(table->items);
-    table->items = new_items;
-    table->capacity = new_cap;
-    table->order_size = new_order_size;
-    table->version++;
-    return TRUE;
+    char *items, *keys;
+    if (t->capacity >= HT_MAX_CAP || !_rehash(t, t->capacity * 2, &items, &keys))
+        return false;
+    free(items);
+    free(keys);
+    return true;
 }
 
-bool ht_put(HT_Table *table, const char *key, const void *value)
+bool ht_setWithHash(HT_Table *t, const char *key, uint64_t hash, const void *value)
 {
-    /* expand before reaching 75% load */
-    if ((table->size + 1) * HT_LOAD_DEN > table->capacity * HT_LOAD_NUM)
-    {
-        if (!ht_expand(table))
-            return FALSE;
-    }
-
-    uint64_t hash = _fnv_1a(key);
-    uint32_t mask = table->capacity - 1;
-    uint32_t idx = (uint32_t)(hash & mask);
-    int32_t tomb = -1; /* first tombstone slot seen */
-
-    for (;;)
-    {
-        HT_Item *slot = HT_SLOT(table, idx);
-
-        if (slot->flags & HT_FLAG_LIVE)
-        {
-            /* occupied: check for key match (update) */
-            if (slot->hash == hash &&
-                strcmp(table->keys_buf + slot->key_idx, key) == 0)
-            {
-                memcpy(HT_SLOTVALUE(slot), value, table->i_size);
-                table->version++;
-                return TRUE;
-            }
-        }
-        else if (slot->flags & HT_FLAG_TOMB)
-        {
-            if (tomb < 0)
-                tomb = (int32_t)idx;
-        }
-        else
-        {
-            /* empty - key not present */
-            break;
-        }
-        idx = (idx + 1) & mask;
-    }
-
-    /* Insert at tombstone (if any) or empty slot */
-    uint32_t insert_idx = (tomb >= 0) ? (uint32_t)tomb : idx;
-    HT_Item *slot = HT_SLOT(table, insert_idx);
-
-    uint32_t key_off = _append_key(table, key);
-    if (key_off == UINT32_MAX)
-        return FALSE;
-
-    slot->hash = hash;
-    slot->key_idx = key_off;
-    slot->flags = HT_FLAG_LIVE;
-    memcpy(HT_SLOTVALUE(slot), value, table->i_size);
-
-    if (!_push_order(table, insert_idx))
-    {
-        /* rollback: mark slot empty again (key_off wasted but safe) */
-        slot->flags = 0;
-        return FALSE;
-    }
-    table->size++;
-    table->version++;
-    return TRUE;
+    HT_Item *slot = _ht_find(t, key, hash);
+    if (!slot)
+        return false;
+    memmove(HT_SLOTVALUE(slot), value, t->i_size);
+    t->version++;
+    return true;
 }
 
-bool ht_set(HT_Table *table, const char *key, const void *value)
+bool ht_putWithHash(HT_Table *t, const char *key, uint64_t hash, const void *value)
 {
-    uint64_t hash = _fnv_1a(key);
-    uint32_t mask = table->capacity - 1;
-    uint32_t idx = (uint32_t)(hash & mask);
+    if (ht_setWithHash(t, key, hash, value))
+        return true; /* update never resizes */
 
-    for (;;)
+    char *old_items = NULL, *old_keys = NULL;
+    bool crowded = (uint64_t)(t->used + 1) * HT_LOAD_DEN > (uint64_t)t->capacity * HT_LOAD_NUM;
+    bool holey = t->order_size - t->size > t->size + 8;
+
+    if (crowded || holey)
     {
-        HT_Item *slot = HT_SLOT(table, idx);
-        if (!(slot->flags & (HT_FLAG_LIVE | HT_FLAG_TOMB)))
-            return FALSE;
-        if ((slot->flags & HT_FLAG_LIVE) && slot->hash == hash && strcmp(table->keys_buf + slot->key_idx, key) == 0)
-        {
-            memcpy(HT_SLOTVALUE(slot), value, table->i_size);
-            table->version++;
-            return TRUE;
-        }
-        idx = (idx + 1) & mask;
+        uint32_t cap = t->capacity;
+        if ((uint64_t)(t->size + 1) * 2 > cap)
+            cap *= 2; /* otherwise just clean up at the same size */
+        if (cap > HT_MAX_CAP)
+            return false;
+        if (!_rehash(t, cap, &old_items, &old_keys))
+            return false;
     }
+
+    bool ok = _insert(t, key, hash, value);
+    free(old_items);
+    free(old_keys);
+    return ok;
 }
 
-/*
- * O(1) ordered delete using swap-to-back on order[].
- *
- * We mark the bucket as a tombstone (keeps probe chains valid) and then
- * remove it from order[] by swapping it with the last element - no linear
- * scan, no shifting.
- *
- * Note: key bytes in keys_buf are NOT reclaimed (they're compacted on the
- * next ht_expand). This is almost always fine; keys are short and the buf
- * only grows with unique inserts.
- */
-bool ht_delete(HT_Table *table, const char *key)
+bool ht_deleteWithHash(HT_Table *t, const char *key, uint64_t hash)
 {
-    if (!table || !key)
-        return FALSE;
-
-    uint64_t hash = _fnv_1a(key);
-    uint32_t mask = table->capacity - 1;
-    uint32_t idx = (uint32_t)(hash & mask);
-
-    for (;;)
-    {
-        HT_Item *slot = HT_SLOT(table, idx);
-        if (!(slot->flags & (HT_FLAG_LIVE | HT_FLAG_TOMB)))
-            return FALSE; /* empty - key absent */
-
-        if ((slot->flags & HT_FLAG_LIVE) && slot->hash == hash && strcmp(table->keys_buf + slot->key_idx, key) == 0)
-        {
-
-            slot->flags = HT_FLAG_TOMB;
-            table->size--;
-            table->version++;
-
-            /* O(1) removal from order[]: find this slot's order entry and
-             * swap with the tail, then shrink.  We store slot indices in
-             * order[] so we scan for `idx`, not the key. */
-            for (uint32_t oi = 0; oi < table->order_size; oi++)
-            {
-                if (table->order[oi] == idx)
-                {
-                    table->order[oi] = table->order[--table->order_size];
-                    break;
-                }
-            }
-            return TRUE;
-        }
-        idx = (idx + 1) & mask;
-    }
+    HT_Item *slot = _ht_find(t, key, hash);
+    if (!slot)
+        return false;
+    t->order[slot->ref - 1] = HT_HOLE; /* O(1), keeps order */
+    slot->ref = HT_REF_TOMB;
+    t->size--;
+    t->version++;
+    return true;
 }
 
-bool ht_has(HT_Table *table, const char *key)
+bool ht_put(HT_Table *t, const char *key, const void *value)
 {
-    return _ht_get(table, key) != NULL;
+    return ht_putWithHash(t, key, _fnv_1a(key), value);
 }
 
-int ht_length(HT_Table *table)
+bool ht_set(HT_Table *t, const char *key, const void *value)
 {
-    return (int)table->size;
+    return ht_setWithHash(t, key, _fnv_1a(key), value);
+}
+
+bool ht_delete(HT_Table *t, const char *key)
+{
+    return t && key && ht_deleteWithHash(t, key, _fnv_1a(key));
+}
+
+bool ht_has(HT_Table *t, const char *key)
+{
+    return _ht_get(t, key) != NULL;
+}
+
+int ht_length(HT_Table *t)
+{
+    return (int)t->size;
 }

@@ -554,7 +554,7 @@ Object *new_range(double start, double end, double step);
 Object *new_iterator(Value iterable, PiIteratorType type, Value cursor, bool cycle);
 Object *new_slice(double start, double end, double step);
 
-uint32_t code_hash(uint8_t *code);
+uint32_t code_hash(uint8_t *code, int size);
 Object *new_code(List *code);
 
 Object *new_context();

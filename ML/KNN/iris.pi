@@ -6,7 +6,7 @@ import type:tp
 
 // Iris K-nearest-neighbours example.  The data is split deterministically:
 // every fifth row is held out for testing and the remaining rows train KNN.
-const DATA_PATH = fs.join(fs.dirname(module.path), "Iris.csv")
+const DATA_PATH = fs.join(module.path, "Iris.csv")
 
 fun load_iris(path) {
     let file = fs.open(path, "r")

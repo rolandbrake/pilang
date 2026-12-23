@@ -13,12 +13,12 @@ const xs = [
 const ys = [1.0, -1.0, -1.0, 1.0]
 
 const model = MLP(3, [4, 40, 1])
-Z
-let loss_steps = []
-let loss_values = []
+
+loss_steps = []
+loss_values = []
 
 start = time()
-// println("parameters: " + #model.parameters())
+println("parameters: " + #model.parameters())
 for step in range(150) {    
     let ypred = [model(x) : x in xs]
     let loss = Value(0)
@@ -48,15 +48,16 @@ for x in xs
 
 println()
 
-let ctx = draw.canvas(480, 480, "Micrograd Loss")
-let chart = plot.chart(ctx)
+ctx = draw.canvas(480, 480, "Micrograd Loss")
+chart = plot.chart(ctx)
 
-plot.line(chart, loss_steps, loss_values, draw.COLOR_RED)
-plot.title(chart, "Training Loss")
-plot.xlabel(chart, "step")
-plot.ylabel(chart, "Loss")
-plot.grid(chart, true)
-plot.axes(chart, true)
+chart.line(loss_steps, loss_values, draw.COLOR_RED)
+     .title("Training Loss")
+     .xlabel("step")
+     .ylabel("Loss")
+     .grid(true)
+     .axes(true)
+     .show()
 
-plot.show(chart)
+
 draw.run(ctx)

@@ -395,15 +395,21 @@ Object *new_slice(double start, double stop, double step)
     return (Object *)slice;
 }
 
-static inline const char *_map_keyChars(Value key, char **owned)
+/* C-string view of a map key plus its hash. Free *owned afterwards. */
+static inline const char *_map_key(Value key, uint64_t *hash, char **owned)
 {
     if (IS_STRING(key))
     {
+        PiString *s = (PiString *)AS_OBJ(key);
         *owned = NULL;
-        return AS_CSTRING(key);
+        /* The table stops at the first NUL, so the cached hash only
+         * matches when the string has none inside it. */
+        *hash = memchr(s->chars, '\0', s->length) ? _fnv_1a(s->chars) : s->hash;
+        return s->chars;
     }
 
     *owned = as_string(key);
+    *hash = _fnv_1a(*owned);
     return *owned;
 }
 
@@ -413,9 +419,10 @@ Value map_get(PiMap *map, Value key)
         return NEW_NIL();
 
     char *owned = NULL;
-    const char *_key = _map_keyChars(key, &owned);
+    uint64_t hash;
+    const char *_key = _map_key(key, &hash, &owned);
 
-    void *item = _ht_get(map->table, _key);
+    void *item = _ht_getHash(map->table, _key, hash);
     Value value = item ? *(Value *)item : NEW_NIL();
 
     free(owned);
@@ -445,9 +452,10 @@ bool map_has(PiMap *map, Value key)
         return FALSE;
 
     char *owned = NULL;
-    const char *_key = _map_keyChars(key, &owned);
+    uint64_t hash;
+    const char *_key = _map_key(key, &hash, &owned);
 
-    bool found = _ht_get(map->table, _key) != NULL;
+    bool found = _ht_getHash(map->table, _key, hash) != NULL;
 
     free(owned);
     return found;
@@ -459,9 +467,10 @@ bool map_delete(PiMap *map, Value key)
         return FALSE;
 
     char *owned = NULL;
-    const char *_key = _map_keyChars(key, &owned);
+    uint64_t hash;
+    const char *_key = _map_key(key, &hash, &owned);
 
-    bool removed = ht_delete(map->table, _key);
+    bool removed = ht_deleteWithHash(map->table, _key, hash);
 
     free(owned);
     return removed;
@@ -474,9 +483,10 @@ void map_set(PiMap *map, Value key, Value value)
         return;
 
     char *owned = NULL;
-    const char *_key = _map_keyChars(key, &owned);
+    uint64_t hash;
+    const char *_key = _map_key(key, &hash, &owned);
 
-    ht_put(map->table, _key, &value);
+    ht_putWithHash(map->table, _key, hash, &value);
 
     free(owned);
 }
@@ -486,10 +496,10 @@ int map_size(PiMap *map)
     return map ? map->table->size : 0;
 }
 
-uint32_t code_hash(uint8_t *code)
+uint32_t code_hash(uint8_t *code, int size)
 {
     uint32_t hash = 2166136261u;
-    for (int i = 0; i < 16; i++)
+    for (int i = 0; i < 16 && i < size; i++)
     {
         hash ^= code[i];
         hash *= 16777619u;
@@ -500,7 +510,7 @@ uint32_t code_hash(uint8_t *code)
 Object *new_code(List *code)
 {
     ObjCode *c = CREATE_OBJ(ObjCode, OBJ_CODE);
-    c->hash = code_hash((uint8_t *)code->data);
+    c->hash = code_hash((uint8_t *)code->data, code->size);
     c->data = code;
     c->param_names = NULL;
     c->need_args = FALSE;
@@ -652,6 +662,12 @@ void iter_reset(Object *col)
     }
 }
 
+static void _check_iterator(const HT_Iterator *it)
+{
+    if (_ht_invalidated(it))
+        error("Collection changed size during iteration.");
+}
+
 bool iter_hasNext(Object *col)
 {
     switch (col->type)
@@ -677,11 +693,16 @@ bool iter_hasNext(Object *col)
         return r->step > 0 ? r->current < r->end : r->current > r->end;
     }
     case OBJ_MAP:
+        _check_iterator(&((PiMap *)col)->it);
         return _ht_hasNext(&((PiMap *)col)->it);
     case OBJ_CLASS:
+        _check_iterator(&((PiClass *)col)->it);
         return _ht_hasNext(&((PiClass *)col)->it);
     case OBJ_INSTANCE:
-        return ((PiInstance *)col)->fields && _ht_hasNext(&((PiInstance *)col)->it);
+        if (!((PiInstance *)col)->fields)
+            return FALSE;
+        _check_iterator(&((PiInstance *)col)->it);
+        return _ht_hasNext(&((PiInstance *)col)->it);
     case OBJ_SET:
     {
         PiSet *set = (PiSet *)col;

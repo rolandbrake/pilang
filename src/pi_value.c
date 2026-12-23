@@ -249,14 +249,21 @@ static bool _range_equals(PiRange *l, PiRange *r)
            _compare_numbers(l->step, r->step) == 0;
 }
 
+/* For lists that do not hold Values, such as bytecode. */
+static bool _raw_equals(List *l, List *r)
+{
+    if (l->size != r->size || l->i_size != r->i_size) return FALSE;
+    return l->size == 0 || memcmp(l->data, r->data, (size_t)l->size * (size_t)l->i_size) == 0;
+}
+
 static bool _code_equals(ObjCode *l, ObjCode *r)
 {
     if (l == r) return TRUE;
     if (l->hash != r->hash) return FALSE;
     if ((l->data        == NULL) != (r->data        == NULL)) return FALSE;
     if ((l->param_names == NULL) != (r->param_names == NULL)) return FALSE;
-    if (l->data        && !_list_equals(l->data,        r->data))        return FALSE;
-    if (l->param_names && !_list_equals(l->param_names, r->param_names)) return FALSE;
+    if (l->data        && !_raw_equals(l->data,        r->data))        return FALSE;
+    if (l->param_names && !_raw_equals(l->param_names, r->param_names)) return FALSE;
     return TRUE;
 }
 
