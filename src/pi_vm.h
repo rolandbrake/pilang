@@ -45,16 +45,19 @@ typedef int InterruptFlag;
 #define VM_DISPATCH_FAST()        \
     do                            \
     {                             \
+        VM_PROFILE_END(vm);       \
         instr_pc = pc;            \
         uint8_t _op = code[pc++]; \
         current_op = _op;         \
         vm->ip++;                 \
+        VM_PROFILE_BEGIN(vm, _op);\
         goto *dispatch[_op];      \
     } while (0)
 
 #define VM_DISPATCH_SLOW()                  \
     do                                      \
     {                                       \
+        VM_PROFILE_END(vm);                 \
         if (pc >= length || !vm->running)   \
             goto L_VM_DONE;                 \
         instr_pc = pc;                      \
@@ -73,6 +76,7 @@ typedef int InterruptFlag;
         if (!dispatch[_op])                 \
             vm_error(vm, "Invalid opcode"); \
         vm->ip++;                           \
+        VM_PROFILE_BEGIN(vm, _op);          \
         goto *dispatch[_op];                \
     } while (0)
 
@@ -137,6 +141,24 @@ typedef struct
     int bp;         // Function base pointer active when the frame was opened.
 } CompFrame;
 
+#ifdef PI_PROFILE_OPCODES
+typedef struct
+{
+    uint64_t count;
+    uint64_t elapsed_ns;
+} OpcodeProfile;
+
+void vm_opcodeProfileBegin(VM *vm, uint8_t opcode);
+void vm_opcodeProfileEnd(VM *vm);
+void vm_opcodeProfileReport(VM *vm);
+
+#define VM_PROFILE_BEGIN(vm, opcode) vm_opcodeProfileBegin((vm), (opcode))
+#define VM_PROFILE_END(vm) vm_opcodeProfileEnd(vm)
+#else
+#define VM_PROFILE_BEGIN(vm, opcode) ((void)0)
+#define VM_PROFILE_END(vm) ((void)0)
+#endif
+
 typedef struct VM
 {
     int pc;       // Program Counter: Points to the current instruction being executed.
@@ -144,6 +166,13 @@ typedef struct VM
     int bp;       // Base Pointer: Used for managing function call frames.
     int ip;       // Instruction Pointer: Points to the current instruction being executed.
     int error_pc; // Bytecode offset used for runtime error source mapping.
+
+#ifdef PI_PROFILE_OPCODES
+    OpcodeProfile opcode_profile[UINT8_MAX + 1];
+    uint64_t opcode_started_ns;
+    uint8_t active_opcode;
+    bool opcode_active;
+#endif
 
     Value stack[STACK_MAX]; // Operand stack for storing temporary values and function calls.
 

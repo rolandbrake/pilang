@@ -178,7 +178,7 @@ EMCC_FLAGS ?= \
 	--preload-file resources/JetBrainsMono-Light.ttf@/resources/JetBrainsMono-Light.ttf \
 	--shell-file index.html
 
-.PHONY: all debug release web run test loon-test clean
+.PHONY: all debug release profile web run test loon-test clean
 
 all: release
 
@@ -202,6 +202,9 @@ debug: $(RELEASE_DIR) $(SHADER_HEADER)
 
 release: $(RELEASE_DIR) $(SHADER_HEADER)
 	$(CC) $(NATIVE_CFLAGS) $(RELEASE_CFLAGS) -o $(TARGET) $(NATIVE_SRCS) $(NATIVE_LDLIBS)
+
+profile: $(RELEASE_DIR) $(SHADER_HEADER)
+	$(CC) $(NATIVE_CFLAGS) $(RELEASE_CFLAGS) -DPI_PROFILE_OPCODES -o $(RELEASE_DIR)/pilang-profile$(EXEEXT) $(NATIVE_SRCS) $(NATIVE_LDLIBS)
 
 web: $(RELEASE_DIR) $(WEB_FONT_TARGET)
 	$(EMCC) $(CPPFLAGS) $(EMCC_FLAGS) -o $(WEB_TARGET) $(WEB_SRCS)

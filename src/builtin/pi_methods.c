@@ -268,18 +268,18 @@ NativeMethod *pi_nativeMethodFor(ObjectType type, const char *name)
         break;
     case OBJ_TENSOR:
         first = 69;
-        last = 160;
+        last = 157;
         break;
     case OBJ_CONTEXT:
-        first = 160;
-        last = 183;
+        first = 157;
+        last = 180;
         break;
     case OBJ_CHART3D:
-        first = 183;
-        last = 195;
+        first = 180;
+        last = 192;
         break;
     case OBJ_CHART:
-        first = 195;
+        first = 192;
         break;
     default:
         return NULL;

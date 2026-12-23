@@ -5,6 +5,9 @@
 #include <time.h>
 #include <unistd.h>
 #include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #endif
@@ -28,6 +31,158 @@
 #include "builtin/pi_draw.h"
 
 volatile InterruptFlag interrupt_requested = 0;
+
+#ifdef PI_PROFILE_OPCODES
+typedef struct
+{
+    uint8_t opcode;
+    uint64_t count;
+    uint64_t elapsed_ns;
+} OpcodeProfileRow;
+
+static uint64_t _opcode_profileNowNs(void)
+{
+#ifdef _WIN32
+    static LARGE_INTEGER frequency;
+    LARGE_INTEGER counter;
+    if (frequency.QuadPart == 0)
+        QueryPerformanceFrequency(&frequency);
+    QueryPerformanceCounter(&counter);
+    return (uint64_t)((counter.QuadPart * 1000000000ull) / frequency.QuadPart);
+#else
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (uint64_t)now.tv_sec * 1000000000ull + (uint64_t)now.tv_nsec;
+#endif
+}
+
+void vm_opcodeProfileBegin(VM *vm, uint8_t opcode)
+{
+    vm->active_opcode = opcode;
+    vm->opcode_started_ns = _opcode_profileNowNs();
+    vm->opcode_active = TRUE;
+}
+
+void vm_opcodeProfileEnd(VM *vm)
+{
+    if (!vm->opcode_active)
+        return;
+
+    OpcodeProfile *profile = &vm->opcode_profile[vm->active_opcode];
+    profile->count++;
+    profile->elapsed_ns += _opcode_profileNowNs() - vm->opcode_started_ns;
+    vm->opcode_active = FALSE;
+}
+
+static int _compare_opcodeProfileRows(const void *left, const void *right)
+{
+    const OpcodeProfileRow *a = left;
+    const OpcodeProfileRow *b = right;
+    return a->elapsed_ns < b->elapsed_ns ? 1 : a->elapsed_ns > b->elapsed_ns ? -1
+                                                                             : 0;
+}
+
+static const char *_opcode_profileName(uint8_t opcode)
+{
+    static const char *names[UINT8_MAX + 1] = {
+        [OP_RETURN] = "RETURN",
+        [OP_LOAD_CONST] = "LOAD_CONST",
+        [OP_PRINT] = "PRINT",
+        [OP_POP] = "POP",
+        [OP_PUSH_NIL] = "PUSH_NIL",
+        [OP_STORE_GLOBAL] = "STORE_GLOBAL",
+        [OP_LOAD_GLOBAL] = "LOAD_GLOBAL",
+        [OP_STORE_LOCAL] = "STORE_LOCAL",
+        [OP_LOAD_LOCAL] = "LOAD_LOCAL",
+        [OP_JUMP] = "JUMP",
+        [OP_JUMP_IF_FALSE] = "JUMP_IF_FALSE",
+        [OP_RETURN_NIL] = "RETURN_NIL",
+        [OP_CALL_FUNCTION] = "CALL_FUNCTION",
+        [OP_CALL_FUNCTION_KW] = "CALL_FUNCTION_KW",
+        [OP_POP_N] = "POP_N",
+        [OP_COMPARE] = "COMPARE",
+        [OP_JUMP_IF_TRUE] = "JUMP_IF_TRUE",
+        [OP_HALT] = "HALT",
+        [OP_PUSH_ITER] = "PUSH_ITER",
+        [OP_LOOP] = "LOOP",
+        [OP_PUSH_RANGE] = "PUSH_RANGE",
+        [OP_BINARY] = "BINARY",
+        [OP_PUSH_LIST] = "PUSH_LIST",
+        [OP_LIST_EXTEND] = "LIST_EXTEND",
+        [OP_STORE_UPVALUE] = "STORE_UPVALUE",
+        [OP_LOAD_UPVALUE] = "LOAD_UPVALUE",
+        [OP_NO] = "NO",
+        [OP_CREATE_UPVALUE] = "CREATE_UPVALUE",
+        [OP_PUSH_FUNCTION] = "PUSH_FUNCTION",
+        [OP_PUSH_MAP] = "PUSH_MAP",
+        [OP_PUSH_UPVALUE] = "PUSH_UPVALUE",
+        [OP_PUSH_CLOSURE] = "PUSH_CLOSURE",
+        [OP_DUP_TOP] = "DUP_TOP",
+        [OP_PUSH_SLICE] = "PUSH_SLICE",
+        [OP_GET_ITEM] = "GET_ITEM",
+        [OP_SET_ITEM] = "SET_ITEM",
+        [OP_UNARY] = "UNARY",
+        [OP_DEBUG] = "DEBUG",
+        [OP_POP_ITER] = "POP_ITER",
+        [OP_IMPORT] = "IMPORT",
+        [OP_GET_EXPORT] = "GET_EXPORT",
+        [OP_IMPORT_ALL] = "IMPORT_ALL",
+        [OP_IMPORT_DEFAULT] = "IMPORT_DEFAULT",
+        [OP_LOAD_SUPER] = "LOAD_SUPER",
+        [OP_TENSOR_GET] = "TENSOR_GET",
+        [OP_TENSOR_SET] = "TENSOR_SET",
+        [OP_CALL_SPREAD] = "CALL_SPREAD",
+        [OP_MAP_EXTEND] = "MAP_EXTEND",
+        [OP_COMP_APPEND] = "COMP_APPEND",
+        [OP_PUSH_SET] = "PUSH_SET",
+        [OP_PUSH_TUPLE] = "PUSH_TUPLE",
+        [OP_GET_MEMBER] = "GET_MEMBER",
+        [OP_SET_MEMBER] = "SET_MEMBER",
+        [OP_COMP_BEGIN] = "COMP_BEGIN",
+        [OP_COMP_END] = "COMP_END",
+        [OP_PUSH_CLASS] = "PUSH_CLASS",
+        [OP_GET_SLOT] = "GET_SLOT",
+        [OP_SET_SLOT] = "SET_SLOT",
+        [OP_SWITCH_COMPARE] = "SWITCH_COMPARE",
+    };
+    return names[opcode] ? names[opcode] : "UNKNOWN";
+}
+
+void vm_opcodeProfileReport(VM *vm)
+{
+    vm_opcodeProfileEnd(vm);
+
+    OpcodeProfileRow rows[UINT8_MAX + 1];
+    int row_count = 0;
+    uint64_t total_count = 0;
+    uint64_t total_ns = 0;
+    for (int opcode = 0; opcode <= UINT8_MAX; opcode++)
+    {
+        OpcodeProfile profile = vm->opcode_profile[opcode];
+        if (profile.count == 0)
+            continue;
+        rows[row_count++] = (OpcodeProfileRow){(uint8_t)opcode, profile.count, profile.elapsed_ns};
+        total_count += profile.count;
+        total_ns += profile.elapsed_ns;
+    }
+
+    if (row_count == 0)
+        return;
+
+    qsort(rows, row_count, sizeof(rows[0]), _compare_opcodeProfileRows);
+    printf("\nOpcode profile (instrumented; timings are exclusive opcode-handler time)\n");
+    printf("%-20s %14s %12s %12s\n", "Opcode", "Executions", "Total ms", "Time %");
+    for (int i = 0; i < row_count; i++)
+    {
+        double milliseconds = (double)rows[i].elapsed_ns / 1000000.0;
+        double percent = total_ns ? (double)rows[i].elapsed_ns * 100.0 / (double)total_ns : 0.0;
+        printf("%-20s %14llu %12.3f %11.2f%%\n", _opcode_profileName(rows[i].opcode),
+               (unsigned long long)rows[i].count, milliseconds, percent);
+    }
+    printf("%-20s %14llu %12.3f %11.2f%%\n", "TOTAL", (unsigned long long)total_count,
+           (double)total_ns / 1000000.0, 100.0);
+}
+#endif
 
 /* tensor dot / matrix product, implemented in src/builtin/tensor/tn_math.c */
 Value tn_dot(VM *vm, int argc, Value *argv);
@@ -420,6 +575,11 @@ VM *init_vm(Compiler *comp, const char *entry_name, bool is_main)
 {
     VM *vm = (VM *)malloc(sizeof(VM));
 
+#ifdef PI_PROFILE_OPCODES
+    memset(vm->opcode_profile, 0, sizeof(vm->opcode_profile));
+    vm->opcode_active = FALSE;
+#endif
+
     vm->pc = 0;
     vm->error_pc = 0;
     vm->sp = 0;
@@ -512,6 +672,11 @@ VM *init_vm(Compiler *comp, const char *entry_name, bool is_main)
 
 void vm_reset(VM *vm, Compiler *comp)
 {
+#ifdef PI_PROFILE_OPCODES
+    memset(vm->opcode_profile, 0, sizeof(vm->opcode_profile));
+    vm->opcode_active = FALSE;
+#endif
+
     vm->pc = 0;
     vm->error_pc = 0;
     vm->sp = 0;
@@ -1888,6 +2053,7 @@ void vm_run(VM *vm)
         {                                                                          \
             if (vm->gc_requested)                                                  \
                 _gc_collect(vm);                                                   \
+            VM_PROFILE_END(vm);                                                    \
             return;                                                                \
         }                                                                          \
                                                                                    \
@@ -1937,20 +2103,20 @@ OP_LOAD_GLOBAL:
     {
         uint8_t index = code[pc++];
         char *name = string_get(vm->names, index);
-        if (function && function->global_valid &&
-            function->globals == vm->globals &&
-            function->name && strcmp(function->name, name) == 0)
-        {
-            vm->stack[vm->sp++] = NEW_OBJ((Object *)function);
-            VM_DISPATCH_SAFE();
-        }
+        // if (function && function->global_valid &&
+        //     function->globals == vm->globals &&
+        //     function->name && strcmp(function->name, name) == 0)
+        // {
+        //     vm->stack[vm->sp++] = NEW_OBJ((Object *)function);
+        //     VM_DISPATCH_SAFE();
+        // }
 
         Value *_value = _global_slot(vm, index, name);
-        if (_value == NULL)
-        {
-            nil_value = NEW_NIL();
-            _value = &nil_value;
-        }
+        // if (_value == NULL)
+        // {
+        //     nil_value = NEW_NIL();
+        //     _value = &nil_value;
+        // }
         PUSH(*_value);
         VM_DISPATCH_SAFE();
     }
@@ -4459,11 +4625,15 @@ OP_PRINT:
     }
 
 L_VM_DONE:
+    VM_PROFILE_END(vm);
     vm->pc = pc;
 }
 
 void free_vm(VM *vm)
 {
+#ifdef PI_PROFILE_OPCODES
+    vm_opcodeProfileReport(vm);
+#endif
     if (vm->globals)
         ht_free(vm->globals);
     if (vm->modules)
