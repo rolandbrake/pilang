@@ -132,6 +132,7 @@ static Context *_create_context(bool is_function, List *code, char *fun_name)
 
     context->upvalues = list_create(sizeof(Upvalue));
     context->locals = stack_create(sizeof(Local *));
+    context->local_indices = ht_create(sizeof(int));
     context->instrs = list_create(sizeof(Instruction));
     context->param_names = NULL;
 
@@ -175,6 +176,7 @@ static void _free_context(Context *context)
         free(local); // Local was heap-alloc'd in add_localConst — safe to free
     }
     stack_free(context->locals);
+    ht_free(context->local_indices);
 
     if (context->instrs)
     {
@@ -245,6 +247,7 @@ Compiler *init_compiler()
     _list_add(comp->constants, &NEW_BOOL(FALSE));
 
     comp->names = list_create(sizeof(String));
+    comp->name_indices = ht_create(sizeof(int));
     memset(&comp->global_cache, 0, sizeof(comp->global_cache));
     comp->builtin_names = list_create(sizeof(String));
     comp->declared_globals = ht_create(sizeof(bool));
@@ -360,28 +363,30 @@ void add_localConst(Compiler *comp, char *name, bool is_const)
 
     PiStack *locals = comp->current->locals;
 
-    // Check for name conflict ONLY in current block
-    for (int i = _stack_size(locals) - 1; i >= 0; i--)
+    int previous_index = -1;
+    int *existing = _ht_get(comp->current->local_indices, name);
+    if (existing)
     {
-        Local *local = *(Local **)stack_getAt(locals, i);
-
-        if (local->depth < comp->current->depth)
-            break;
-
-        if (strcmp(local->name, name) == 0)
-        {
+        previous_index = *existing;
+        Local *previous = *(Local **)stack_getAt(locals, previous_index);
+        if (previous->depth == comp->current->depth)
             p_errorf(comp->current_line, comp->current_col,
                      "Name already declared in this scope: [%s]", name);
-        }
     }
 
     Local *local = malloc(sizeof(Local));
     local->name = strdup(name);
     local->depth = comp->current->depth;
+    local->previous_index = previous_index;
     local->is_captured = FALSE;
     local->is_const = is_const;
 
     _stack_push(locals, &local);
+    int index = _stack_size(locals) - 1;
+    if (existing)
+        ht_set(comp->current->local_indices, name, &index);
+    else
+        ht_put(comp->current->local_indices, name, &index);
 }
 
 void add_local(Compiler *comp, char *name)
@@ -426,19 +431,9 @@ int get_localSize(Compiler *comp, int depth)
 
 int resolve_local(Compiler *comp, int depth, char *name)
 {
-    int index = -1;
-    Local *local;
     Context *context = _context_at(comp, depth);
-    for (int i = _stack_size(context->locals) - 1; i >= 0; i--)
-    {
-        local = *(Local **)stack_getAt(context->locals, i);
-        if (strcmp(local->name, name) == 0)
-        {
-            index = i;
-            break;
-        }
-    }
-    return index;
+    int *index = context ? _ht_get(context->local_indices, name) : NULL;
+    return index ? *index : -1;
 }
 
 int resolve_upvalue(Compiler *comp, int depth, char *name)
@@ -500,13 +495,8 @@ bool has_declaredBinding(Compiler *comp, const char *name)
 {
     for (int depth = _stack_size(comp->contexts) - 1; depth >= 0; depth--)
     {
-        Context *context = _context_at(comp, depth);
-        for (int i = _stack_size(context->locals) - 1; i >= 0; i--)
-        {
-            Local *local = *(Local **)stack_getAt(context->locals, i);
-            if (strcmp(local->name, name) == 0)
-                return TRUE;
-        }
+        if (resolve_local(comp, depth, (char *)name) != -1)
+            return TRUE;
     }
 
     return comp->declared_globals && _ht_get(comp->declared_globals, name) != NULL;
@@ -533,12 +523,12 @@ static bool _resolved_upvalueIsConst(Compiler *comp, const char *name)
     int depth = _stack_size(comp->contexts) - 2;
     for (int d = depth; d >= 0; d--)
     {
-        Context *context = _context_at(comp, d);
-        for (int i = _stack_size(context->locals) - 1; i >= 0; i--)
+        int index = resolve_local(comp, d, (char *)name);
+        if (index != -1)
         {
-            Local *local = *(Local **)stack_getAt(context->locals, i);
-            if (strcmp(local->name, name) == 0)
-                return local->is_const;
+            Context *context = _context_at(comp, d);
+            Local *local = *(Local **)stack_getAt(context->locals, index);
+            return local->is_const;
         }
     }
 
@@ -648,13 +638,8 @@ void load_variable(Compiler *comp, char *name)
 
 int name_index(Compiler *comp, char *name)
 {
-    for (int i = 0; i < comp->names->size; i++)
-    {
-        char *_name = string_get(comp->names, i);
-        if (strcmp(_name, name) == 0)
-            return i;
-    }
-    return -1;
+    int *index = _ht_get(comp->name_indices, name);
+    return index ? *index : -1;
 }
 
 int store_name(Compiler *comp, char *name)
@@ -665,14 +650,21 @@ int store_name(Compiler *comp, char *name)
 
     _list_add(comp->names, new_string(name));
 
-    // Return the new index
-    return comp->names->size - 1;
+    index = comp->names->size - 1;
+    ht_put(comp->name_indices, name, &index);
+    return index;
 }
 
 void remove_locals(Compiler *comp, int size)
 {
     while (size-- > 0)
-        _stack_pop(comp->current->locals);
+    {
+        Local *local = *(Local **)_stack_pop(comp->current->locals);
+        if (local->previous_index >= 0)
+            ht_set(comp->current->local_indices, local->name, &local->previous_index);
+        else
+            ht_delete(comp->current->local_indices, local->name);
+    }
 }
 
 void push_scope(Compiler *comp)
@@ -1522,6 +1514,7 @@ void free_compiler(Compiler *comp)
     ht_free(comp->string_constants);
 
     list_free(comp->names);
+    ht_free(comp->name_indices);
 
     list_free(comp->builtin_names);
     if (comp->declared_globals)
@@ -1554,6 +1547,7 @@ void reset_compiler(Compiler *comp)
     // Keep string_constants alongside the retained constant pool for REPL reuse.
     list_free(comp->code);
     list_free(comp->names);
+    ht_free(comp->name_indices);
     if (comp->declared_globals)
         ht_free(comp->declared_globals);
 
@@ -1578,6 +1572,7 @@ void reset_compiler(Compiler *comp)
 
     comp->code = list_create(sizeof(uint8_t));
     comp->names = list_create(sizeof(String));
+    comp->name_indices = ht_create(sizeof(int));
     memset(&comp->global_cache, 0, sizeof(comp->global_cache));
     comp->declared_globals = ht_create(sizeof(bool));
 

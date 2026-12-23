@@ -44,6 +44,7 @@ void init_scanner(char *source)
     scanner = (Scanner *)malloc(sizeof(Scanner));
 
     scanner->source = source;
+    scanner->source_length = strlen(source);
 
     scanner->size = 0;
 
@@ -447,7 +448,7 @@ char next()
 // Function to peek a character with an offset
 char peek(int offset)
 {
-    if (scanner->current + offset >= strlen(scanner->source))
+    if ((size_t)(scanner->current + offset) >= scanner->source_length)
         return '\0';
     return scanner->source[scanner->current + offset];
 }
@@ -544,7 +545,7 @@ void add_token(PiTokenType type)
 
 bool is_AtEnd()
 {
-    return scanner->current >= strlen(scanner->source);
+    return (size_t)scanner->current >= scanner->source_length;
 }
 
 bool is_digit(char ch)

@@ -16,6 +16,7 @@
 typedef struct
 {
     char *source;    // Pointer to the source code string
+    size_t source_length; // Source length, cached for bounds checks
     Token *tokens; // Array of tokens generated from the source code
 
     int capacity; // Maximum capacity of the tokens array

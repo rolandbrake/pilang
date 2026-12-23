@@ -20,6 +20,7 @@ typedef struct
 {
     char *name;       // Variable name
     int depth;        // Scope depth where the variable is declared
+    int previous_index; // Previous visible binding with this name, or -1
     bool is_captured; // Indicates if the variable is captured as an upvalue
     bool is_const;    // Indicates if the binding cannot be rebound
 } Local;
@@ -34,6 +35,7 @@ typedef struct
     List *upvalues; // PiList of upvalues used in the function
     List *param_names; // PiList of parameter names for this function
     PiStack *locals;  // Stack of local variables
+    HT_Table *local_indices; // Local name -> most recent stack index
     int depth;        // Current scope depth
 } Context;
 
@@ -54,6 +56,7 @@ typedef struct
     HT_Table *string_constants; // String contents -> constant pool index
 
     List *names;         // PiList of variable names
+    HT_Table *name_indices; // Variable name -> index in names
     GlobalCache global_cache; // resolved globals for the top-level code unit
     List *builtin_names; // PiList of built-in names
     HT_Table *declared_globals; // Tracks globally declared names (let/fun)
