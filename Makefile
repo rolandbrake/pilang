@@ -178,9 +178,9 @@ EMCC_FLAGS ?= \
 	--preload-file resources/JetBrainsMono-Light.ttf@/resources/JetBrainsMono-Light.ttf \
 	--shell-file index.html
 
-.PHONY: all debug release profile web run test loon-test clean
+.PHONY: all build dev debug release pgo-link profile web run test loon-test clean
 
-all: release
+all: build
 
 $(RELEASE_DIR):
 	$(MKDIR)
@@ -200,8 +200,30 @@ $(WEB_FONT_TARGET): resources/JetBrainsMono-Light.ttf | $(RELEASE_DIR)
 debug: $(RELEASE_DIR) $(SHADER_HEADER)
 	$(CC) $(NATIVE_CFLAGS) $(DEBUG_CFLAGS) -o $(TARGET) $(NATIVE_SRCS) $(DEBUG_LDLIBS)
 
-release: $(RELEASE_DIR) $(SHADER_HEADER)
+build dev: $(RELEASE_DIR) $(SHADER_HEADER)
 	$(CC) $(NATIVE_CFLAGS) $(RELEASE_CFLAGS) -o $(TARGET) $(NATIVE_SRCS) $(NATIVE_LDLIBS)
+
+# Release: link-time + profile-guided optimization. Builds an instrumented
+# binary, runs the benchmarks silently to train it, then rebuilds.
+# Objects keep their source paths, so files with the same name don't collide.
+PYTHON ?= python
+PGO_DIR = $(RELEASE_DIR)/pgo-obj
+PGO_OBJS = $(NATIVE_SRCS:%.c=$(PGO_DIR)/%.o)
+
+$(PGO_DIR)/%.o: %.c
+	@$(PYTHON) -c "import os; os.makedirs(os.path.dirname('$@'), exist_ok=True)"
+	@$(CC) $(NATIVE_CFLAGS) $(RELEASE_CFLAGS) $(PGO_FLAGS) -c $< -o $@
+
+pgo-link: $(PGO_OBJS)
+	@$(CC) $(RELEASE_CFLAGS) $(PGO_FLAGS) -o $(TARGET) $(PGO_OBJS) $(NATIVE_LDLIBS)
+
+release: $(RELEASE_DIR) $(SHADER_HEADER)
+	@$(PYTHON) -c "import shutil; shutil.rmtree('$(PGO_DIR)', ignore_errors=True)"
+	@$(MAKE) -s --no-print-directory pgo-link PGO_FLAGS="-flto=auto -fprofile-generate"
+	@$(PYTHON) -c "import glob, os, subprocess; [subprocess.run([os.path.abspath('$(TARGET)'), f], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True) for f in glob.glob('benchmark/*.pi')]"
+	@$(PYTHON) -c "import glob, os; [os.remove(f) for f in glob.glob('$(PGO_DIR)/**/*.o', recursive=True)]"
+	@$(MAKE) -s --no-print-directory pgo-link PGO_FLAGS="-flto=auto -fprofile-use -fprofile-partial-training -Wno-coverage-mismatch -Wno-missing-profile"
+	@$(PYTHON) -c "import shutil; shutil.rmtree('$(PGO_DIR)', ignore_errors=True)"
 
 profile: $(RELEASE_DIR) $(SHADER_HEADER)
 	$(CC) $(NATIVE_CFLAGS) $(RELEASE_CFLAGS) -DPI_PROFILE_OPCODES -o $(RELEASE_DIR)/pilang-profile$(EXEEXT) $(NATIVE_SRCS) $(NATIVE_LDLIBS)
@@ -209,14 +231,14 @@ profile: $(RELEASE_DIR) $(SHADER_HEADER)
 web: $(RELEASE_DIR) $(WEB_FONT_TARGET)
 	$(EMCC) $(CPPFLAGS) $(EMCC_FLAGS) -o $(WEB_TARGET) $(WEB_SRCS)
 
-run: release
+run: build
 	./$(TARGET)
 
-test: release
+test: build
 	python tools/run_tests.py
 
 loon-test:
-	$(MAKE) release
+	$(MAKE) build
 	./$(TARGET) test/loon/basic.pi
 
 clean:

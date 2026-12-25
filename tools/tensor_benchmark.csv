@@ -118,3 +118,8 @@ Timestamp,Workload,Pilang_median_ms,PyTorch_median_ms,PyTorch_over_Pilang,PyTorc
 2026-12-21T18:38:05.351788+03:00,SCALAR_F64_MULTIPLY_MS,1.881,1.655,0.8797,2.13.0+cpu,C:\Users\matebook\Desktop\pilang\bin\pilang.exe,5,1,262144,384,15,CPU float64; PyTorch threads=1; strided workload uses stride 2
 2026-12-21T18:38:05.351788+03:00,BROADCAST_ADD_MS,2.461,0.958,0.3893,2.13.0+cpu,C:\Users\matebook\Desktop\pilang\bin\pilang.exe,5,1,262144,384,15,CPU float64; PyTorch threads=1; strided workload uses stride 2
 2026-12-21T18:38:05.351788+03:00,STRIDED_ADD_MS,5.827,5.109,0.8767,2.13.0+cpu,C:\Users\matebook\Desktop\pilang\bin\pilang.exe,5,1,262144,384,15,CPU float64; PyTorch threads=1; strided workload uses stride 2
+
+2026-12-24T13:27:46.378733+03:00,DENSE_F64_ADD_MS,4.209,4.194,0.9964,2.13.0+cpu,C:\Users\matebook\Desktop\pilang\bin\pilang.exe,5,1,262144,384,15,CPU float64; PyTorch threads=1; strided workload uses stride 2
+2026-12-24T13:27:46.378733+03:00,SCALAR_F64_MULTIPLY_MS,2.115,1.877,0.8875,2.13.0+cpu,C:\Users\matebook\Desktop\pilang\bin\pilang.exe,5,1,262144,384,15,CPU float64; PyTorch threads=1; strided workload uses stride 2
+2026-12-24T13:27:46.378733+03:00,BROADCAST_ADD_MS,2.525,1.073,0.4248,2.13.0+cpu,C:\Users\matebook\Desktop\pilang\bin\pilang.exe,5,1,262144,384,15,CPU float64; PyTorch threads=1; strided workload uses stride 2
+2026-12-24T13:27:46.378733+03:00,STRIDED_ADD_MS,5.890,6.020,1.0221,2.13.0+cpu,C:\Users\matebook\Desktop\pilang\bin\pilang.exe,5,1,262144,384,15,CPU float64; PyTorch threads=1; strided workload uses stride 2
