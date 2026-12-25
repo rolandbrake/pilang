@@ -468,8 +468,9 @@ static void _mark_references(Object *obj)
             for (int j = 0; j < ctx->handlers[i].count; j++)
                 if (ctx->handlers[i].fns[j])
                     mark_value(*ctx->handlers[i].fns[j]);
-        if (ctx->active_plot3d)
-            mark_object((Object *)ctx->active_plot3d);
+        if (ctx->plot3d_charts)
+            for (int i = 0; i < LIST_SIZE(ctx->plot3d_charts); i++)
+                mark_value(*(Value *)_list_getAt(ctx->plot3d_charts, i));
         break;
     }
 

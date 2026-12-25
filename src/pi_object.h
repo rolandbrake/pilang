@@ -451,7 +451,7 @@ typedef struct PiContext
     int mouse_x, mouse_y;
     uint32_t mouse_buttons;
 
-    struct PiChart3D *active_plot3d;
+    List *plot3d_charts; // shown 3D charts, one per subplot cell
 } PiContext;
 
 typedef struct

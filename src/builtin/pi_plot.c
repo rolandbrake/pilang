@@ -151,15 +151,14 @@ enum TextFlags
 static void _draw_text(SDL_Renderer *r, TTF_Font *font, const char *text,
                        int x, int y, int rgb, int flags)
 {
-    if (!font || !text)
+    if (!font || !text || !text[0])
         return;
 
-    // Handle font style
     int old_style = TTF_GetFontStyle(font);
+
     if (flags & TEXT_BOLD)
         TTF_SetFontStyle(font, old_style | TTF_STYLE_BOLD);
 
-    // Color
     SDL_Color fg = {
         (Uint8)((rgb >> 16) & 255),
         (Uint8)((rgb >> 8) & 255),
@@ -167,71 +166,58 @@ static void _draw_text(SDL_Renderer *r, TTF_Font *font, const char *text,
         255};
 
     SDL_Surface *surf = TTF_RenderUTF8_Blended(font, text, fg);
+
+    TTF_SetFontStyle(font, old_style);
+
     if (!surf)
-        goto cleanup;
+        return;
 
-    SDL_Surface *final_surf = surf;
+    SDL_Texture *tex = SDL_CreateTextureFromSurface(r, surf);
 
-    // Handle vertical (rotate 90Â°)
+    int tw = surf->w, th = surf->h;
+
+    SDL_FreeSurface(surf);
+
+    if (!tex)
+        return;
+
+    SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+    SDL_SetTextureScaleMode(tex, SDL_ScaleModeLinear);
+
     if (flags & TEXT_VERTICAL)
     {
-        SDL_Surface *rotated = SDL_CreateRGBSurface(0, surf->h, surf->w, 32,
-                                                    surf->format->Rmask, surf->format->Gmask,
-                                                    surf->format->Bmask, surf->format->Amask);
+        int vx = x;
+        int vy = y;
 
-        if (!rotated)
-            goto cleanup;
+        if (flags & TEXT_CENTER_X)
+            vx -= th / 2;
 
-        if (SDL_MUSTLOCK(surf))
-            SDL_LockSurface(surf);
-        if (SDL_MUSTLOCK(rotated))
-            SDL_LockSurface(rotated);
+        if (flags & TEXT_CENTER_Y)
+            vy -= tw / 2;
 
-        Uint32 *src = (Uint32 *)surf->pixels;
-        Uint32 *dst = (Uint32 *)rotated->pixels;
-        int pitch_src = surf->pitch / 4;
-        int pitch_dst = rotated->pitch / 4;
+        SDL_Rect dst = {
+            vx + (th - tw) / 2,
+            vy + (tw - th) / 2,
+            tw,
+            th};
 
-        for (int i = 0; i < surf->w; i++)
-        {
-            for (int j = 0; j < surf->h; j++)
-            {
-                dst[i * pitch_dst + (surf->h - 1 - j)] =
-                    src[j * pitch_src + i];
-            }
-        }
+        SDL_RenderCopyEx(r, tex, NULL, &dst,
+                         -90.0, NULL, SDL_FLIP_NONE);
+    }
+    else
+    {
+        SDL_Rect dst = {x, y, tw, th};
 
-        if (SDL_MUSTLOCK(rotated))
-            SDL_UnlockSurface(rotated);
-        if (SDL_MUSTLOCK(surf))
-            SDL_UnlockSurface(surf);
+        if (flags & TEXT_CENTER_X)
+            dst.x -= tw / 2;
 
-        final_surf = rotated;
-        SDL_FreeSurface(surf);
+        if (flags & TEXT_CENTER_Y)
+            dst.y -= th / 2;
+
+        SDL_RenderCopy(r, tex, NULL, &dst);
     }
 
-    SDL_Texture *tex = SDL_CreateTextureFromSurface(r, final_surf);
-    if (!tex)
-        goto cleanup;
-
-    int tw, th;
-    SDL_QueryTexture(tex, NULL, NULL, &tw, &th);
-
-    SDL_Rect dst = {x, y, tw, th};
-
-    // Centering
-    if (flags & TEXT_CENTER_X)
-        dst.x -= tw / 2;
-    if (flags & TEXT_CENTER_Y)
-        dst.y -= th / 2;
-
-    SDL_RenderCopy(r, tex, NULL, &dst);
-
     SDL_DestroyTexture(tex);
-    SDL_FreeSurface(final_surf);
-
-cleanup:
-    TTF_SetFontStyle(font, old_style);
 }
 
 static void _measure_text(TTF_Font *font, const char *text, int flags, int *w, int *h)
@@ -332,6 +318,8 @@ static void _chart_computeBounds(PiChart *c)
                 if (IS_NUM(*vb))
                     bins = (int)AS_NUM(*vb);
             }
+            PlotOpts o = _opts_of(items);
+            bins = (int)_opt(&o, OPT_BINS, bins);
             if (bins < 1)
                 bins = 1;
             int nd = LIST_SIZE(dl->items);
@@ -545,12 +533,13 @@ static void _draw_filledBorderedCircle(SDL_Renderer *r,
                                        int cx, int cy,
                                        int radius,
                                        int fill_color,
+                                       Uint8 fill_alpha,
                                        int border_color)
 {
     // ------------------------
     // FILLED CIRCLE (SPAN FILL)
     // ------------------------
-    _set_drawColor(r, fill_color, 220);
+    _set_drawColor(r, fill_color, fill_alpha);
 
     int x = 0;
     int y = radius;
@@ -611,149 +600,25 @@ static void _draw_filledBorderedCircle(SDL_Renderer *r,
     }
 }
 
-static void _heatmap_RgbMagma(double t, Uint8 *R, Uint8 *G, Uint8 *B)
-{
-    t = fmax(0.0, fmin(1.0, t));
-    double r_stops[] = {0.001462, 0.258228, 0.554815, 0.852315, 0.987154};
-    double g_stops[] = {0.000466, 0.118400, 0.330580, 0.651633, 0.907940};
-    double b_stops[] = {0.013866, 0.290110, 0.480826, 0.634506, 0.876042};
-    double scaled_t = t * 4.0;
-    int idx = (int)scaled_t;
-    if (idx >= 4)
-        idx = 3;
-    double frac = scaled_t - idx;
-    *R = (Uint8)((r_stops[idx] * (1.0 - frac) + r_stops[idx + 1] * frac) * 255);
-    *G = (Uint8)((g_stops[idx] * (1.0 - frac) + g_stops[idx + 1] * frac) * 255);
-    *B = (Uint8)((b_stops[idx] * (1.0 - frac) + b_stops[idx + 1] * frac) * 255);
-}
-
-static void _heatmap_RgbPlasma(double t, Uint8 *R, Uint8 *G, Uint8 *B)
-{
-    t = fmax(0.0, fmin(1.0, t));
-    double r_stops[] = {0.050383, 0.385441, 0.782950, 0.959703, 0.940015};
-    double g_stops[] = {0.029803, 0.176449, 0.413126, 0.663855, 0.889322};
-    double b_stops[] = {0.527975, 0.708415, 0.873010, 0.946857, 0.954525};
-    double scaled_t = t * 4.0;
-    int idx = (int)scaled_t;
-    if (idx >= 4)
-        idx = 3;
-    double frac = scaled_t - idx;
-    *R = (Uint8)((r_stops[idx] * (1.0 - frac) + r_stops[idx + 1] * frac) * 255);
-    *G = (Uint8)((g_stops[idx] * (1.0 - frac) + g_stops[idx + 1] * frac) * 255);
-    *B = (Uint8)((b_stops[idx] * (1.0 - frac) + b_stops[idx + 1] * frac) * 255);
-}
-
-static void _heatmap_RgbInferno(double t, Uint8 *R, Uint8 *G, Uint8 *B)
-{
-    t = fmax(0.0, fmin(1.0, t));
-    double r_stops[] = {0.001462, 0.285341, 0.680024, 0.942433, 0.988362};
-    double g_stops[] = {0.000466, 0.067732, 0.253384, 0.571154, 0.878120};
-    double b_stops[] = {0.013866, 0.157302, 0.255235, 0.405365, 0.754281};
-    double scaled_t = t * 4.0;
-    int idx = (int)scaled_t;
-    if (idx >= 4)
-        idx = 3;
-    double frac = scaled_t - idx;
-    *R = (Uint8)((r_stops[idx] * (1.0 - frac) + r_stops[idx + 1] * frac) * 255);
-    *G = (Uint8)((g_stops[idx] * (1.0 - frac) + g_stops[idx + 1] * frac) * 255);
-    *B = (Uint8)((b_stops[idx] * (1.0 - frac) + b_stops[idx + 1] * frac) * 255);
-}
-
-static void _heatmap_RgbViridis(double t, Uint8 *R, Uint8 *G, Uint8 *B)
-{
-    t = fmax(0.0, fmin(1.0, t));
-    double r_stops[] = {0.267004, 0.229739, 0.312916, 0.575593, 0.993248};
-    double g_stops[] = {0.004874, 0.322361, 0.632786, 0.815276, 0.906157};
-    double b_stops[] = {0.329415, 0.547495, 0.658336, 0.619543, 0.143936};
-    double scaled_t = t * 4.0;
-    int idx = (int)scaled_t;
-    if (idx >= 4)
-        idx = 3;
-    double frac = scaled_t - idx;
-    *R = (Uint8)((r_stops[idx] * (1.0 - frac) + r_stops[idx + 1] * frac) * 255);
-    *G = (Uint8)((g_stops[idx] * (1.0 - frac) + g_stops[idx + 1] * frac) * 255);
-    *B = (Uint8)((b_stops[idx] * (1.0 - frac) + b_stops[idx + 1] * frac) * 255);
-}
-
-static int current_colormap = 0;
-static void _heatmap_rgb(double t, Uint8 *R, Uint8 *G, Uint8 *B)
-{
-    switch (current_colormap)
-    {
-    case 1:
-        _heatmap_RgbPlasma(t, R, G, B);
-        break;
-    case 2:
-        _heatmap_RgbInferno(t, R, G, B);
-        break;
-    case 3:
-        _heatmap_RgbMagma(t, R, G, B);
-        break;
-    default:
-        _heatmap_RgbViridis(t, R, G, B);
-    }
-}
-
-static void _draw_colorBar(SDL_Renderer *r, PiChart *chart, double zmin, double zmax,
-                           int W, int H, int margin, int x_pos, int y_top, int y_bottom, int width)
-{
-    if (zmax <= zmin)
-        zmax = zmin + 1e-9;
-
-    int height = y_bottom - y_top;
-    if (height <= 0)
-        return;
-
-    for (int y = 0; y < height; y++)
-    {
-        double t = 1.0 - (double)y / height;
-        if (t < 0)
-            t = 0;
-        if (t > 1)
-            t = 1;
-
-        Uint8 R, G, B;
-        _heatmap_rgb(t, &R, &G, &B);
-        SDL_SetRenderDrawColor(r, R, G, B, 255);
-        SDL_RenderDrawLine(r, x_pos, y_top + y, x_pos + width, y_top + y);
-    }
-
-    _set_drawColor(r, 0x333333, 255);
-    SDL_Rect border = {x_pos, y_top, width, height};
-    SDL_RenderDrawRect(r, &border);
-
-    TTF_Font *font = _get_openFont(10);
-    if (font)
-    {
-        int num_ticks = 5;
-        for (int i = 0; i <= num_ticks; i++)
-        {
-            double t = (double)i / num_ticks;
-            double value = zmin + t * (zmax - zmin);
-            int y_pos = y_top + (int)((1.0 - t) * height);
-            SDL_RenderDrawLine(r, x_pos + width, y_pos, x_pos + width + 5, y_pos);
-
-            char label[32];
-            if (fabs(value) < 0.001 || fabs(value) > 1000)
-                snprintf(label, sizeof(label), "%.2e", value);
-            else if (fabs(value - round(value)) < 0.0001)
-                snprintf(label, sizeof(label), "%.0f", value);
-            else
-                snprintf(label, sizeof(label), "%.2f", value);
-
-            _draw_text(r, font, label, x_pos + width + 8, y_pos - 5, 0x444444, TEXT_NONE);
-        }
-
-        _draw_text(r, font, "Value", x_pos + width / 2 - 15, y_top - 20, 0x444444, TEXT_NONE);
-    }
-}
-
 Value pt_chart(VM *vm, int argc, Value *argv)
 {
     if (argc < 1 || !IS_CONTEXT(argv[0]))
         return NIL_VAL;
     PiContext *ctx = AS_CONTEXT(argv[0]);
-    return NEW_OBJ(add_obj(vm, new_chart(ctx)));
+    _kw_check(vm, "chart", " title xlabel ylabel grid axes ticks ");
+    PiChart *chart = (PiChart *)new_chart(ctx);
+    Value result = NEW_OBJ(add_obj(vm, (Object *)chart));
+    _kw_setText(vm, "title", &chart->title);
+    _kw_setText(vm, "xlabel", &chart->xlabel);
+    _kw_setText(vm, "ylabel", &chart->ylabel);
+    double flag;
+    if (_kw_number(vm, "grid", &flag))
+        chart->show_grid = flag != 0.0;
+    if (_kw_number(vm, "axes", &flag))
+        chart->show_axes = flag != 0.0;
+    if (_kw_number(vm, "ticks", &flag))
+        chart->show_ticks = flag != 0.0;
+    return result;
 }
 
 Value pt_func(VM *vm, int argc, Value *argv)
@@ -776,6 +641,7 @@ Value pt_func(VM *vm, int argc, Value *argv)
     if (num_points < 1)
         return NIL_VAL;
 
+    PlotOpts o = _read_opts(vm, "func", " color width alpha ");
     List *y_list = list_create(VALUE_SIZE);
 
     for (int i = 0; i < num_points; i++)
@@ -812,6 +678,7 @@ Value pt_func(VM *vm, int argc, Value *argv)
         Value vcolor = argv[3];
         _list_add(tail, &vcolor);
     }
+    _opts_append(vm, tail, &o);
     return _make_kindSeries(vm, chart, "line", tail);
 }
 
@@ -825,6 +692,7 @@ Value pt_scatter(VM *vm, int argc, Value *argv)
     if (argc < 3 || !IS_LIST(argv[1]) || !IS_LIST(argv[2]))
         return NIL_VAL;
     PiChart *chart = AS_CHART(argv[0]);
+    PlotOpts o = _read_opts(vm, "scatter", " color marker size alpha ");
     List *tail = list_create(VALUE_SIZE);
     _list_add(tail, &argv[1]);
     _list_add(tail, &argv[2]);
@@ -846,6 +714,7 @@ Value pt_scatter(VM *vm, int argc, Value *argv)
         Value vshape = argv[4];
         _list_add(tail, &vshape);
     }
+    _opts_append(vm, tail, &o);
     return _make_kindSeries(vm, chart, "scatter", tail);
 }
 
@@ -868,6 +737,7 @@ Value pt_line(VM *vm, int argc, Value *argv)
     if (IS_NIL(x_values) || IS_NIL(y_values))
         return NIL_VAL;
     PiChart *chart = AS_CHART(argv[0]);
+    PlotOpts o = _read_opts(vm, "line", " color width alpha ");
     List *tail = list_create(VALUE_SIZE);
     _list_add(tail, &x_values);
     _list_add(tail, &y_values);
@@ -876,6 +746,7 @@ Value pt_line(VM *vm, int argc, Value *argv)
         Value vcolor = argv[3];
         _list_add(tail, &vcolor);
     }
+    _opts_append(vm, tail, &o);
     return _make_kindSeries(vm, chart, "line", tail);
 }
 
@@ -889,6 +760,7 @@ Value pt_bar(VM *vm, int argc, Value *argv)
     if (argc < 3 || !IS_LIST(argv[1]) || !IS_LIST(argv[2]))
         return NIL_VAL;
     PiChart *chart = AS_CHART(argv[0]);
+    PlotOpts o = _read_opts(vm, "bar", " color width alpha ");
     List *tail = list_create(VALUE_SIZE);
     _list_add(tail, &argv[1]);
     _list_add(tail, &argv[2]);
@@ -897,6 +769,7 @@ Value pt_bar(VM *vm, int argc, Value *argv)
         Value vcolor = argv[3];
         _list_add(tail, &vcolor);
     }
+    _opts_append(vm, tail, &o);
     return _make_kindSeries(vm, chart, "bar", tail);
 }
 
@@ -910,6 +783,7 @@ Value pt_hist(VM *vm, int argc, Value *argv)
     if (argc < 2 || !IS_LIST(argv[1]))
         return NIL_VAL;
     PiChart *chart = AS_CHART(argv[0]);
+    PlotOpts o = _read_opts(vm, "hist", " bins color alpha ");
     List *tail = list_create(VALUE_SIZE);
     _list_add(tail, &argv[1]);
     if (argc > 2 && IS_NUM(argv[2]))
@@ -922,6 +796,7 @@ Value pt_hist(VM *vm, int argc, Value *argv)
         Value vcolor = argv[3];
         _list_add(tail, &vcolor);
     }
+    _opts_append(vm, tail, &o);
     return _make_kindSeries(vm, chart, "hist", tail);
 }
 
@@ -935,6 +810,7 @@ Value pt_step(VM *vm, int argc, Value *argv)
     if (argc < 3 || !IS_LIST(argv[1]) || !IS_LIST(argv[2]))
         return NIL_VAL;
     PiChart *chart = AS_CHART(argv[0]);
+    PlotOpts o = _read_opts(vm, "step", " color width alpha ");
     List *tail = list_create(VALUE_SIZE);
     _list_add(tail, &argv[1]);
     _list_add(tail, &argv[2]);
@@ -943,6 +819,7 @@ Value pt_step(VM *vm, int argc, Value *argv)
         Value vcolor = argv[3];
         _list_add(tail, &vcolor);
     }
+    _opts_append(vm, tail, &o);
     return _make_kindSeries(vm, chart, "step", tail);
 }
 
@@ -976,8 +853,10 @@ Value pt_imshow(VM *vm, int argc, Value *argv)
     }
 
     PiChart *chart = AS_CHART(argv[0]);
+    PlotOpts o = _read_opts(vm, "imshow", " cmap colorbar label vmin vmax ");
     List *tail = list_create(VALUE_SIZE);
     _list_add(tail, &argv[1]);
+    _opts_append(vm, tail, &o);
     return _make_kindSeries(vm, chart, "imshow", tail);
 }
 
@@ -994,8 +873,10 @@ Value pt_heatmap(VM *vm, int argc, Value *argv)
         return NIL_VAL;
     }
     PiChart *chart = AS_CHART(argv[0]);
+    PlotOpts o = _read_opts(vm, "heatmap", " cmap colorbar label vmin vmax ");
     List *tail = list_create(VALUE_SIZE);
     _list_add(tail, &argv[1]);
+    _opts_append(vm, tail, &o);
     return _make_kindSeries(vm, chart, "heatmap", tail);
 }
 
@@ -1012,6 +893,7 @@ Value pt_contour(VM *vm, int argc, Value *argv)
         return NIL_VAL;
     }
     PiChart *chart = AS_CHART(argv[0]);
+    PlotOpts o = _read_opts(vm, "contour", " levels color cmap width ");
     List *tail = list_create(VALUE_SIZE);
     _list_add(tail, &argv[1]);
     if (argc > 2 && IS_NUM(argv[2]))
@@ -1024,6 +906,7 @@ Value pt_contour(VM *vm, int argc, Value *argv)
         Value color = argv[3];
         _list_add(tail, &color);
     }
+    _opts_append(vm, tail, &o);
     return _make_kindSeries(vm, chart, "contour", tail);
 }
 
@@ -1046,12 +929,14 @@ Value pt_quiver(VM *vm, int argc, Value *argv)
     }
 
     PiChart *chart = AS_CHART(argv[0]);
+    PlotOpts o = _read_opts(vm, "quiver", " color width alpha scale ");
     List *tail = list_create(VALUE_SIZE);
     int max_arg = argc;
     if (max_arg > 6)
         max_arg = 6;
     for (int i = 1; i < max_arg; i++)
         _list_add(tail, &argv[i]);
+    _opts_append(vm, tail, &o);
     return _make_kindSeries(vm, chart, "quiver", tail);
 }
 
@@ -1073,12 +958,14 @@ Value pt_streamplot(VM *vm, int argc, Value *argv)
     }
 
     PiChart *chart = AS_CHART(argv[0]);
+    PlotOpts o = _read_opts(vm, "streamplot", " color width alpha scale ");
     List *tail = list_create(VALUE_SIZE);
     int max_arg = argc;
     if (max_arg > 6)
         max_arg = 6;
     for (int i = 1; i < max_arg; i++)
         _list_add(tail, &argv[i]);
+    _opts_append(vm, tail, &o);
     return _make_kindSeries(vm, chart, "streamplot", tail);
 }
 
@@ -1089,13 +976,14 @@ Value pt_title(VM *vm, int argc, Value *argv)
         vm_error(vm, "title() takes a chart as first argument");
         return NIL_VAL;
     }
-    if (argc < 2 || !IS_STRING(argv[1]))
+    _kw_check(vm, "title", " text ");
+    const char *text = argc > 1 && IS_STRING(argv[1]) ? AS_CSTRING(argv[1]) : _kw_string(vm, "text");
+    if (!text)
         return NIL_VAL;
     PiChart *chart = AS_CHART(argv[0]);
-    if (chart->title)
-        free(chart->title);
-    chart->title = strdup(AS_CSTRING(argv[1]));
-    return NEW_OBJ((Object *)chart);
+    free(chart->title);
+    chart->title = strdup(text);
+    return argv[0];
 }
 
 Value pt_xlabel(VM *vm, int argc, Value *argv)
@@ -1105,13 +993,14 @@ Value pt_xlabel(VM *vm, int argc, Value *argv)
         vm_error(vm, "xlabel() takes a chart as first argument");
         return NIL_VAL;
     }
-    if (argc < 2 || !IS_STRING(argv[1]))
+    _kw_check(vm, "xlabel", " text ");
+    const char *text = argc > 1 && IS_STRING(argv[1]) ? AS_CSTRING(argv[1]) : _kw_string(vm, "text");
+    if (!text)
         return NIL_VAL;
     PiChart *chart = AS_CHART(argv[0]);
-    if (chart->xlabel)
-        free(chart->xlabel);
-    chart->xlabel = strdup(AS_CSTRING(argv[1]));
-    return NEW_OBJ((Object *)chart);
+    free(chart->xlabel);
+    chart->xlabel = strdup(text);
+    return argv[0];
 }
 
 Value pt_ylabel(VM *vm, int argc, Value *argv)
@@ -1121,13 +1010,14 @@ Value pt_ylabel(VM *vm, int argc, Value *argv)
         vm_error(vm, "ylabel() takes a chart as first argument");
         return NIL_VAL;
     }
-    if (argc < 2 || !IS_STRING(argv[1]))
+    _kw_check(vm, "ylabel", " text ");
+    const char *text = argc > 1 && IS_STRING(argv[1]) ? AS_CSTRING(argv[1]) : _kw_string(vm, "text");
+    if (!text)
         return NIL_VAL;
     PiChart *chart = AS_CHART(argv[0]);
-    if (chart->ylabel)
-        free(chart->ylabel);
-    chart->ylabel = strdup(AS_CSTRING(argv[1]));
-    return NEW_OBJ((Object *)chart);
+    free(chart->ylabel);
+    chart->ylabel = strdup(text);
+    return argv[0];
 }
 
 Value pt_grid(VM *vm, int argc, Value *argv)
@@ -1137,11 +1027,14 @@ Value pt_grid(VM *vm, int argc, Value *argv)
         vm_error(vm, "grid() takes a chart as first argument");
         return NIL_VAL;
     }
-    if (argc < 2)
-        return NIL_VAL;
-    PiChart *chart = AS_CHART(argv[0]);
-    chart->show_grid = IS_BOOL(argv[1]) ? AS_BOOL(argv[1]) : (IS_NUM(argv[1]) && AS_NUM(argv[1]) != 0.0);
-    return NEW_OBJ((Object *)chart);
+    _kw_check(vm, "grid", " enabled ");
+    double flag = 1.0; /* grid(chart) turns it on */
+    if (argc > 1)
+        flag = IS_BOOL(argv[1]) ? AS_BOOL(argv[1]) : (IS_NUM(argv[1]) && AS_NUM(argv[1]) != 0.0);
+    else
+        _kw_number(vm, "enabled", &flag);
+    AS_CHART(argv[0])->show_grid = flag != 0.0;
+    return argv[0];
 }
 
 Value pt_axes(VM *vm, int argc, Value *argv)
@@ -1151,11 +1044,14 @@ Value pt_axes(VM *vm, int argc, Value *argv)
         vm_error(vm, "axes() takes a chart as first argument");
         return NIL_VAL;
     }
-    if (argc < 2)
-        return NIL_VAL;
-    PiChart *chart = AS_CHART(argv[0]);
-    chart->show_axes = IS_BOOL(argv[1]) ? AS_BOOL(argv[1]) : (IS_NUM(argv[1]) && AS_NUM(argv[1]) != 0.0);
-    return NEW_OBJ((Object *)chart);
+    _kw_check(vm, "axes", " enabled ");
+    double flag = 1.0; /* axes(chart) turns it on */
+    if (argc > 1)
+        flag = IS_BOOL(argv[1]) ? AS_BOOL(argv[1]) : (IS_NUM(argv[1]) && AS_NUM(argv[1]) != 0.0);
+    else
+        _kw_number(vm, "enabled", &flag);
+    AS_CHART(argv[0])->show_axes = flag != 0.0;
+    return argv[0];
 }
 
 Value pt_tick(VM *vm, int argc, Value *argv)
@@ -1165,11 +1061,14 @@ Value pt_tick(VM *vm, int argc, Value *argv)
         vm_error(vm, "tick() takes a chart as first argument");
         return NIL_VAL;
     }
-    if (argc < 2)
-        return NIL_VAL;
-    PiChart *chart = AS_CHART(argv[0]);
-    chart->show_ticks = IS_BOOL(argv[1]) ? AS_BOOL(argv[1]) : (IS_NUM(argv[1]) && AS_NUM(argv[1]) != 0.0);
-    return NEW_OBJ((Object *)chart);
+    _kw_check(vm, "tick", " enabled ");
+    double flag = 1.0; /* tick(chart) turns it on */
+    if (argc > 1)
+        flag = IS_BOOL(argv[1]) ? AS_BOOL(argv[1]) : (IS_NUM(argv[1]) && AS_NUM(argv[1]) != 0.0);
+    else
+        _kw_number(vm, "enabled", &flag);
+    AS_CHART(argv[0])->show_ticks = flag != 0.0;
+    return argv[0];
 }
 
 Value pt_legend(VM *vm, int argc, Value *argv)
@@ -1185,6 +1084,7 @@ Value pt_legend(VM *vm, int argc, Value *argv)
     PiChart *chart = AS_CHART(argv[0]);
     List *tail = list_create(VALUE_SIZE);
     _list_add(tail, &argv[1]);
+    _kw_check(vm, "legend", " x y ");
 
     double legend_x = -1.0;
     double legend_y = -1.0;
@@ -1193,6 +1093,8 @@ Value pt_legend(VM *vm, int argc, Value *argv)
         legend_x = AS_NUM(argv[2]);
     if (argc >= 4 && IS_NUM(argv[3]))
         legend_y = AS_NUM(argv[3]);
+    _kw_number(vm, "x", &legend_x);
+    _kw_number(vm, "y", &legend_y);
 
     List *pos_list = list_create(VALUE_SIZE);
     Value vx = NEW_NUM(legend_x);
@@ -1239,15 +1141,23 @@ static int _chart_HasSubplot(PiChart *chart)
 
 Value pt_subplot(VM *vm, int argc, Value *argv)
 {
-    if (argc < 4 || !IS_CHART(argv[0]) || !IS_NUM(argv[1]) || !IS_NUM(argv[2]) || !IS_NUM(argv[3]))
+    if (argc < 1 || !IS_CHART(argv[0]))
     {
-        vm_error(vm, "subplot() takes a chart, rows, columns, and 1-based index");
+        vm_error(vm, "subplot() takes a chart as first argument");
         return NIL_VAL;
     }
+    _kw_check(vm, "subplot", " rows cols index ");
+    double grid[3] = {1, 1, 1};
+    for (int i = 0; i < 3; i++)
+        if (argc > i + 1 && IS_NUM(argv[i + 1]))
+            grid[i] = AS_NUM(argv[i + 1]);
+    _kw_number(vm, "rows", &grid[0]);
+    _kw_number(vm, "cols", &grid[1]);
+    _kw_number(vm, "index", &grid[2]);
 
-    int rows = (int)AS_NUM(argv[1]);
-    int cols = (int)AS_NUM(argv[2]);
-    int index = (int)AS_NUM(argv[3]);
+    int rows = (int)grid[0];
+    int cols = (int)grid[1];
+    int index = (int)grid[2];
 
     if (rows < 1 || cols < 1 || index < 1 || index > rows * cols)
     {
@@ -1453,6 +1363,9 @@ static void _draw_legend(DrawContext *dc, List *items,
 
 static int _series_color(List *items, int default_color)
 {
+    PlotOpts o = _opts_of(items);
+    if (!isnan(o.v[OPT_COLOR]))
+        return (int)o.v[OPT_COLOR];
     if (LIST_SIZE(items) >= 4)
     {
         Value *vc = (Value *)_list_getAt(items, 3);
@@ -1464,6 +1377,9 @@ static int _series_color(List *items, int default_color)
 
 static char _series_shape(List *items)
 {
+    PlotOpts o = _opts_of(items);
+    if (!isnan(o.v[OPT_MARKER]))
+        return (char)o.v[OPT_MARKER];
     if (LIST_SIZE(items) >= 5)
     {
         Value *vs = (Value *)_list_getAt(items, 4);
@@ -1485,6 +1401,39 @@ static char _series_shape(List *items)
     return 'o';
 }
 
+/* Sets the draw color and blend mode from a series' alpha (0..1). */
+static void _series_pen(SDL_Renderer *r, int col, const PlotOpts *o, int fallback_alpha)
+{
+    double a = _opt(o, OPT_ALPHA, fallback_alpha / 255.0);
+    a = a < 0.0 ? 0.0 : (a > 1.0 ? 1.0 : a);
+    SDL_SetRenderDrawBlendMode(r, isnan(o->v[OPT_ALPHA]) ? SDL_BLENDMODE_NONE : SDL_BLENDMODE_BLEND);
+    _set_drawColor(r, col, (Uint8)(a * 255));
+}
+
+static void _series_segment(SDL_Renderer *r, int x0, int y0, int x1, int y1, int width)
+{
+    double dx = x1 - x0, dy = y1 - y0, len = sqrt(dx * dx + dy * dy);
+    if (len < 1e-9)
+        return;
+    if (width <= 1)
+    {
+        SDL_RenderDrawLine(r, x0, y0, x1, y1);
+        return;
+    }
+
+    /* One filled quad, so translucent pixels are blended only once. */
+    double nx = -dy / len * width / 2.0, ny = dx / len * width / 2.0;
+    SDL_Color c;
+    SDL_GetRenderDrawColor(r, &c.r, &c.g, &c.b, &c.a);
+    SDL_Vertex v[4] = {
+        {{(float)(x0 + nx), (float)(y0 + ny)}, c, {0, 0}},
+        {{(float)(x1 + nx), (float)(y1 + ny)}, c, {0, 0}},
+        {{(float)(x1 - nx), (float)(y1 - ny)}, c, {0, 0}},
+        {{(float)(x0 - nx), (float)(y0 - ny)}, c, {0, 0}}};
+    const int order[6] = {0, 1, 2, 0, 2, 3};
+    SDL_RenderGeometry(r, NULL, v, 4, order, 6);
+}
+
 static void _draw_scatter(DrawContext *dc, List *items)
 {
     if (LIST_SIZE(items) < 3)
@@ -1496,6 +1445,10 @@ static void _draw_scatter(DrawContext *dc, List *items)
 
     int col = _series_color(items, dc->col);
     char shape = _series_shape(items);
+    PlotOpts o = _opts_of(items);
+    int size = (int)_clamp_int((int)_opt(&o, OPT_SIZE, 5), 1, 100);
+    Uint8 alpha = (Uint8)(fmax(0.0, fmin(1.0, _opt(&o, OPT_ALPHA, 220 / 255.0))) * 255);
+    SDL_SetRenderDrawBlendMode(dc->r, isnan(o.v[OPT_ALPHA]) ? SDL_BLENDMODE_NONE : SDL_BLENDMODE_BLEND);
 
     for (int i = 0; i < n; i++)
     {
@@ -1516,10 +1469,10 @@ static void _draw_scatter(DrawContext *dc, List *items)
 
         if (shape == 'x')
         {
-            _set_drawColor(dc->r, col, 255);
+            _set_drawColor(dc->r, col, isnan(o.v[OPT_ALPHA]) ? 255 : alpha);
 
-            int len = 3; // smaller arms (was 6)
-            int w = 1;   // thin stroke
+            int len = isnan(o.v[OPT_SIZE]) ? 3 : size;
+            int w = 1; // thin stroke
 
             // "\" diagonal
             for (int i = -w; i <= w; i++)
@@ -1539,15 +1492,15 @@ static void _draw_scatter(DrawContext *dc, List *items)
         }
         else if (shape == 's')
         {
-            _set_drawColor(dc->r, col, 220);
-            SDL_Rect rect = {px - 5, py - 5, 10, 10};
+            _set_drawColor(dc->r, col, alpha);
+            SDL_Rect rect = {px - size, py - size, 2 * size, 2 * size};
             SDL_RenderFillRect(dc->r, &rect);
             _set_drawColor(dc->r, 0x000000, 255);
             SDL_RenderDrawRect(dc->r, &rect);
         }
         else
         {
-            _draw_filledBorderedCircle(dc->r, px, py, 5, col, 0x000000);
+            _draw_filledBorderedCircle(dc->r, px, py, size, col, alpha, 0x000000);
         }
     }
 }
@@ -1559,6 +1512,10 @@ static void _draw_line(DrawContext *dc, List *items)
     PiList *xl = AS_LIST(*(Value *)_list_getAt(items, 1));
     PiList *yl = AS_LIST(*(Value *)_list_getAt(items, 2));
     int n = LIST_SIZE(xl->items);
+    if (LIST_SIZE(yl->items) < n)
+        n = LIST_SIZE(yl->items);
+    PlotOpts o = _opts_of(items);
+    _series_pen(dc->r, _series_color(items, dc->col), &o, 255);
     for (int i = 0; i < n - 1; i++)
     {
         Value *vx0 = (Value *)_list_getAt(xl->items, i);
@@ -1571,13 +1528,15 @@ static void _draw_line(DrawContext *dc, List *items)
         _map_xy(dc->chart, AS_NUM(*vx0), AS_NUM(*vy0), dc->W, dc->H, dc->margin, dc->ymargin, &p0x, &p0y);
         _map_xy(dc->chart, AS_NUM(*vx1), AS_NUM(*vy1), dc->W, dc->H, dc->margin, dc->ymargin, &p1x, &p1y);
 
-        int col = _series_color(items, dc->col);
-        _set_drawColor(dc->r, col, 255);
-
-        // Draw three slightly offset lines to create thickness = 2
-        SDL_RenderDrawLine(dc->r, p0x, p0y, p1x, p1y);
-        SDL_RenderDrawLine(dc->r, p0x + 1, p0y, p1x + 1, p1y);
-        SDL_RenderDrawLine(dc->r, p0x, p0y + 1, p1x, p1y + 1);
+        if (!isnan(o.v[OPT_WIDTH]))
+            _series_segment(dc->r, p0x, p0y, p1x, p1y, _clamp_int((int)o.v[OPT_WIDTH], 1, 64));
+        else
+        {
+            // Draw three slightly offset lines to create thickness = 2
+            SDL_RenderDrawLine(dc->r, p0x, p0y, p1x, p1y);
+            SDL_RenderDrawLine(dc->r, p0x + 1, p0y, p1x + 1, p1y);
+            SDL_RenderDrawLine(dc->r, p0x, p0y + 1, p1x, p1y + 1);
+        }
     }
 }
 
@@ -1588,6 +1547,10 @@ static void _draw_step(DrawContext *dc, List *items)
     PiList *xl = AS_LIST(*(Value *)_list_getAt(items, 1));
     PiList *yl = AS_LIST(*(Value *)_list_getAt(items, 2));
     int n = LIST_SIZE(xl->items);
+    if (LIST_SIZE(yl->items) < n)
+        n = LIST_SIZE(yl->items);
+    PlotOpts o = _opts_of(items);
+    _series_pen(dc->r, _series_color(items, dc->col), &o, 255);
     for (int i = 0; i < n - 1; i++)
     {
         Value *vx0 = (Value *)_list_getAt(xl->items, i);
@@ -1601,8 +1564,13 @@ static void _draw_step(DrawContext *dc, List *items)
         _map_xy(dc->chart, AS_NUM(*vx1), AS_NUM(*vy0), dc->W, dc->H, dc->margin, dc->ymargin, &p1x, &p1y);
         _map_xy(dc->chart, AS_NUM(*vx1), AS_NUM(*vy1), dc->W, dc->H, dc->margin, dc->ymargin, &p2x, &p2y);
 
-        int col = _series_color(items, dc->col);
-        _set_drawColor(dc->r, col, 255);
+        if (!isnan(o.v[OPT_WIDTH]))
+        {
+            int width = _clamp_int((int)o.v[OPT_WIDTH], 1, 64);
+            _series_segment(dc->r, p0x, p0y, p1x, p1y, width);
+            _series_segment(dc->r, p1x, p1y, p2x, p2y, width);
+            continue;
+        }
 
         // Horizontal segment
         SDL_RenderDrawLine(dc->r, p0x, p0y, p1x, p1y);
@@ -1630,8 +1598,10 @@ static void _draw_bar(DrawContext *dc, List *items)
         if (!IS_NUM(*vy))
             continue;
         double yi = AS_NUM(*vy);
-        double xleft = (double)i - 0.4;
-        double xright = (double)i + 0.4;
+        PlotOpts o = _opts_of(items);
+        double half = _opt(&o, OPT_WIDTH, 0.8) / 2.0;
+        double xleft = (double)i - half;
+        double xright = (double)i + half;
         int ax0, ay0, ax1, ay1, bx0, ay1b;
         _map_xy(dc->chart, xleft, 0, dc->W, dc->H, dc->margin, dc->ymargin, &ax0, &ay0);
         _map_xy(dc->chart, xright, 0, dc->W, dc->H, dc->margin, dc->ymargin, &ax1, &ay1);
@@ -1642,7 +1612,7 @@ static void _draw_bar(DrawContext *dc, List *items)
         if (rect.h < 1)
             rect.h = 1;
         int col = _series_color(items, dc->col);
-        _set_drawColor(dc->r, col, 220);
+        _series_pen(dc->r, col, &o, 220);
         SDL_RenderFillRect(dc->r, &rect);
         _set_drawColor(dc->r, 0x000000, 255);
         SDL_RenderDrawRect(dc->r, &rect);
@@ -1661,6 +1631,8 @@ static void _draw_hist(DrawContext *dc, List *items)
         if (IS_NUM(*vb))
             bins = (int)AS_NUM(*vb);
     }
+    PlotOpts o = _opts_of(items);
+    bins = (int)_opt(&o, OPT_BINS, bins);
     if (bins < 1)
         bins = 1;
     int nd = LIST_SIZE(dl->items);
@@ -1704,7 +1676,7 @@ static void _draw_hist(DrawContext *dc, List *items)
         if (rect.h < 1)
             rect.h = 1;
         int col = _series_color(items, dc->col);
-        _set_drawColor(dc->r, col, 220);
+        _series_pen(dc->r, col, &o, 220);
         SDL_RenderFillRect(dc->r, &rect);
         _set_drawColor(dc->r, 0x000000, 255);
         SDL_RenderDrawRect(dc->r, &rect);
@@ -1740,6 +1712,10 @@ static void _draw_heatmap(DrawContext *dc, List *items,
                 zmax = z;
         }
     }
+    PlotOpts o = _opts_of(items);
+    zmin = _opt(&o, OPT_VMIN, zmin);
+    zmax = _opt(&o, OPT_VMAX, zmax);
+    int cmap = (int)_opt(&o, OPT_CMAP, 0);
     if (zmax <= zmin)
         zmax = zmin + 1e-9;
 
@@ -1756,7 +1732,7 @@ static void _draw_heatmap(DrawContext *dc, List *items,
             if (t > 1)
                 t = 1;
             Uint8 Rc, Gc, Bc;
-            _heatmap_rgb(t, &Rc, &Gc, &Bc);
+            _cmap_rgb(cmap, t, &Rc, &Gc, &Bc);
             SDL_SetRenderDrawColor(dc->r, Rc, Gc, Bc, 255);
             SDL_Rect rect = {
                 heatmap_start_x + (int)(col * cell_size),
@@ -1782,19 +1758,9 @@ static void _draw_heatmap(DrawContext *dc, List *items,
         }
     }
 
-    int color_bar_x = border_right + 15;
-    int color_bar_width = 25;
-    _draw_colorBar(dc->r, dc->chart, zmin, zmax, dc->W, dc->H, dc->margin,
-                   color_bar_x, border_top, border_bottom, color_bar_width);
-
-    TTF_Font *small_font = _get_openFont(10);
-    if (small_font)
-    {
-        _draw_text(dc->r, small_font, "Value",
-                   color_bar_x + color_bar_width / 2,
-                   (border_top + border_bottom) / 2, 0x444444, TEXT_VERTICAL | TEXT_BOLD);
-        TTF_CloseFont(small_font);
-    }
+    if (_opt(&o, OPT_COLORBAR, 1) != 0.0)
+        _plot_colorbar(dc->r, border_right + 14, border_top, border_bottom - border_top,
+                       zmin, zmax, cmap, -1, -1, o.label, dc->W - 2);
 }
 
 static void _tensor_minmax(PiTensor *M, double *zmin, double *zmax);
@@ -1821,12 +1787,16 @@ static double _tensor_imageScale(PiTensor *M)
     return max_abs <= 1.0 ? 255.0 : 1.0;
 }
 
-static void _draw_imshowTensor2D(DrawContext *dc, PiTensor *M,
-                                 int start_x, int start_y, int width, int height,
-                                 int border_right, int border_top, int border_bottom)
+static void _draw_imshowTensor2D(DrawContext *dc, PiTensor *M, const PlotOpts *o,
+                                 int start_x, int start_y, int width, int height)
 {
     double zmin, zmax;
     _tensor_minmax(M, &zmin, &zmax);
+    zmin = _opt(o, OPT_VMIN, zmin);
+    zmax = _opt(o, OPT_VMAX, zmax);
+    if (zmax <= zmin)
+        zmax = zmin + 1e-9;
+    int cmap = (int)_opt(o, OPT_CMAP, 0);
 
     int idx[2];
     for (int row = 0; row < TENSOR_ROWS(M); row++)
@@ -1848,7 +1818,7 @@ static void _draw_imshowTensor2D(DrawContext *dc, PiTensor *M,
                 t = 1.0;
 
             Uint8 R, G, B;
-            _heatmap_rgb(t, &R, &G, &B);
+            _cmap_rgb(cmap, t, &R, &G, &B);
             SDL_SetRenderDrawColor(dc->r, R, G, B, 255);
 
             int x0 = start_x + (int)((double)col * width / TENSOR_COLS(M));
@@ -1878,9 +1848,9 @@ static void _draw_imshowTensor2D(DrawContext *dc, PiTensor *M,
         SDL_SetRenderDrawBlendMode(dc->r, SDL_BLENDMODE_NONE);
     }
 
-    //TODO: check this code in the future
-    // _draw_colorBar(dc->r, dc->chart, zmin, zmax, dc->W, dc->H, dc->margin,
-    //                color_bar_x, border_top, border_bottom, color_bar_width);
+    if (_opt(o, OPT_COLORBAR, 0) != 0.0)
+        _plot_colorbar(dc->r, start_x + width + 14, start_y, height,
+                       zmin, zmax, cmap, -1, -1, o->label, dc->W - 2);
 }
 
 static void _draw_imshowTensorImage(DrawContext *dc, PiTensor *M,
@@ -1958,8 +1928,7 @@ static void _draw_imshowImage(DrawContext *dc, ObjImage *img,
 }
 
 static void _draw_imshow(DrawContext *dc, List *items,
-                         int start_x, int start_y, int width, int height,
-                         int border_right, int border_top, int border_bottom)
+                         int start_x, int start_y, int width, int height)
 {
     if (LIST_SIZE(items) < 2 || width <= 0 || height <= 0)
         return;
@@ -1969,8 +1938,10 @@ static void _draw_imshow(DrawContext *dc, List *items,
     {
         PiTensor *M = AS_TENSOR(*mv);
         if (M->ndim == 2)
-            _draw_imshowTensor2D(dc, M, start_x, start_y, width, height,
-                                 border_right, border_top, border_bottom);
+        {
+            PlotOpts o = _opts_of(items);
+            _draw_imshowTensor2D(dc, M, &o, start_x, start_y, width, height);
+        }
         else if (M->ndim == 3)
             _draw_imshowTensorImage(dc, M, start_x, start_y, width, height);
     }
@@ -2175,6 +2146,8 @@ static void _draw_contour(DrawContext *dc, List *items,
         if (lv && IS_NUM(*lv))
             levels = (int)AS_NUM(*lv);
     }
+    PlotOpts o = _opts_of(items);
+    levels = (int)_opt(&o, OPT_LEVELS, levels);
     if (levels < 1)
         levels = 1;
 
@@ -2185,6 +2158,11 @@ static void _draw_contour(DrawContext *dc, List *items,
         if (cv && IS_NUM(*cv))
             col = (int)AS_NUM(*cv);
     }
+    /* A single color if one was given, otherwise one per level. */
+    int single = !isnan(o.v[OPT_COLOR]) ||
+                 (LIST_SIZE(items) >= 4 && IS_NUM(*(Value *)_list_getAt(items, 3)));
+    int cmap = (int)_opt(&o, OPT_CMAP, 0);
+    int line = _clamp_int((int)_opt(&o, OPT_WIDTH, 0), 0, 64);
     _set_drawColor(dc->r, col, 255);
 
     double zmin, zmax;
@@ -2200,11 +2178,11 @@ static void _draw_contour(DrawContext *dc, List *items,
     for (int li = 1; li <= levels; li++)
     {
         double level = zmin + (zmax - zmin) * li / (levels + 1.0);
-        if (LIST_SIZE(items) < 4)
+        if (!single)
         {
             double color_t = (double)(li - 1) / (levels > 1 ? levels - 1 : 1);
             Uint8 R, G, B;
-            _heatmap_rgb(color_t, &R, &G, &B);
+            _cmap_rgb(cmap, color_t, &R, &G, &B);
             SDL_SetRenderDrawColor(dc->r, R, G, B, 230);
         }
         else
@@ -2251,14 +2229,16 @@ static void _draw_contour(DrawContext *dc, List *items,
                     int p0x, p0y, p1x, p1y;
                     _map_gridPoint(M, xs[0], ys[0], start_x, start_y, width, height, &p0x, &p0y);
                     _map_gridPoint(M, xs[1], ys[1], start_x, start_y, width, height, &p1x, &p1y);
-                    _draw_softLine(dc->r, p0x, p0y, p1x, p1y);
+                    line ? _series_segment(dc->r, p0x, p0y, p1x, p1y, line)
+                         : _draw_softLine(dc->r, p0x, p0y, p1x, p1y);
                 }
                 if (count == 4)
                 {
                     int p0x, p0y, p1x, p1y;
                     _map_gridPoint(M, xs[2], ys[2], start_x, start_y, width, height, &p0x, &p0y);
                     _map_gridPoint(M, xs[3], ys[3], start_x, start_y, width, height, &p1x, &p1y);
-                    _draw_softLine(dc->r, p0x, p0y, p1x, p1y);
+                    line ? _series_segment(dc->r, p0x, p0y, p1x, p1y, line)
+                         : _draw_softLine(dc->r, p0x, p0y, p1x, p1y);
                 }
             }
         }
@@ -2267,21 +2247,24 @@ static void _draw_contour(DrawContext *dc, List *items,
     SDL_RenderSetClipRect(dc->r, NULL);
 }
 
-static void _draw_ArrowLine(SDL_Renderer *r, int x0, int y0, int x1, int y1)
+static void _draw_ArrowLine(SDL_Renderer *r, int x0, int y0, int x1, int y1, int width)
 {
-    SDL_RenderDrawLine(r, x0, y0, x1, y1);
+    _series_segment(r, x0, y0, x1, y1, width);
     double a = atan2((double)y1 - y0, (double)x1 - x0);
     double len = 6.0;
     int ax1 = x1 - (int)(cos(a - 0.55) * len);
     int ay1 = y1 - (int)(sin(a - 0.55) * len);
     int ax2 = x1 - (int)(cos(a + 0.55) * len);
     int ay2 = y1 - (int)(sin(a + 0.55) * len);
-    SDL_RenderDrawLine(r, x1, y1, ax1, ay1);
-    SDL_RenderDrawLine(r, x1, y1, ax2, ay2);
+    _series_segment(r, x1, y1, ax1, ay1, width);
+    _series_segment(r, x1, y1, ax2, ay2, width);
 }
 
 static int _vector_seriesColor(List *items, int default_color)
 {
+    PlotOpts o = _opts_of(items);
+    if (!isnan(o.v[OPT_COLOR]))
+        return (int)o.v[OPT_COLOR];
     if (LIST_SIZE(items) >= 6 && IS_LIST(*(Value *)_list_getAt(items, 1)))
     {
         Value *vc = (Value *)_list_getAt(items, 5);
@@ -2298,7 +2281,7 @@ static int _vector_seriesColor(List *items, int default_color)
 }
 
 static void _draw_vectorSegment(DrawContext *dc, double x, double y, double u, double v,
-                                double max_mag, double base_len, int stream_mode)
+                                double max_mag, double base_len, int stream_mode, int width)
 {
     double mag = sqrt(u * u + v * v);
     if (mag < 1e-12)
@@ -2325,17 +2308,20 @@ static void _draw_vectorSegment(DrawContext *dc, double x, double y, double u, d
     {
         int xa = x0 - (int)lrint((dx / d) * len * 0.45);
         int ya = y0 - (int)lrint((dy / d) * len * 0.45);
-        SDL_RenderDrawLine(dc->r, xa, ya, x1, y1);
+        _series_segment(dc->r, xa, ya, x1, y1, width);
     }
     else
-        _draw_ArrowLine(dc->r, x0, y0, x1, y1);
+        _draw_ArrowLine(dc->r, x0, y0, x1, y1, width);
 }
 
 static void _draw_VectorField(DrawContext *dc, List *items, int stream_mode,
                               int border_left, int border_top, int border_right, int border_bottom)
 {
     int col = _vector_seriesColor(items, dc->col);
-    _set_drawColor(dc->r, col, 255);
+    PlotOpts o = _opts_of(items);
+    int width = _clamp_int((int)_opt(&o, OPT_WIDTH, 1), 1, 64);
+    double scale = _opt(&o, OPT_SCALE, 1.0);
+    _series_pen(dc->r, col, &o, 255);
 
     SDL_Rect clip = {border_left + 1, border_top + 1,
                      (border_right - border_left) - 2,
@@ -2379,6 +2365,7 @@ static void _draw_VectorField(DrawContext *dc, List *items, int stream_mode,
             base_len = 8.0;
         if (base_len > 22.0)
             base_len = 22.0;
+        base_len *= scale;
 
         for (int i = 0; i < n; i++)
         {
@@ -2389,7 +2376,7 @@ static void _draw_VectorField(DrawContext *dc, List *items, int stream_mode,
             if (!IS_NUM(*vx) || !IS_NUM(*vy) || !IS_NUM(*vu) || !IS_NUM(*vv))
                 continue;
             double x = AS_NUM(*vx), y = AS_NUM(*vy), u = AS_NUM(*vu), v = AS_NUM(*vv);
-            _draw_vectorSegment(dc, x, y, u, v, max_mag, base_len, stream_mode);
+            _draw_vectorSegment(dc, x, y, u, v, max_mag, base_len, stream_mode, width);
         }
         SDL_RenderSetClipRect(dc->r, NULL);
         return;
@@ -2435,6 +2422,7 @@ static void _draw_VectorField(DrawContext *dc, List *items, int stream_mode,
             base_len = 7.0;
         if (base_len > 22.0)
             base_len = 22.0;
+        base_len *= scale;
 
         for (int row = 0; row < rows; row += step)
         {
@@ -2444,7 +2432,7 @@ static void _draw_VectorField(DrawContext *dc, List *items, int stream_mode,
                 idx[1] = c;
                 double u = tensor_get(U, idx);
                 double v = tensor_get(V, idx);
-                _draw_vectorSegment(dc, c, row, u, v, max_mag, base_len, stream_mode);
+                _draw_vectorSegment(dc, c, row, u, v, max_mag, base_len, stream_mode, width);
             }
         }
     }
@@ -2460,6 +2448,7 @@ Value pt_show(VM *vm, int argc, Value *argv)
         return NIL_VAL;
     }
     PiChart *chart = AS_CHART(argv[0]);
+    _kw_check(vm, "show", "");
     PiContext *ctx = chart->ctx;
     SDL_Renderer *r = ctx ? (SDL_Renderer *)ctx->renderer : NULL;
 
@@ -2530,6 +2519,7 @@ Value pt_show(VM *vm, int argc, Value *argv)
 
     // detect grid plots
     int has_grid_plot = 0;
+    int bar_space = 0;
     int grid_fill_plot = 0;
     PiTensor *grid_matrix = NULL;
     int grid_rows = 0, grid_cols = 0;
@@ -2546,6 +2536,12 @@ Value pt_show(VM *vm, int argc, Value *argv)
         if (!k0 || !IS_STRING(*k0))
             continue;
         const char *kind = AS_CSTRING(*k0);
+        if (!strcmp(kind, "heatmap") || !strcmp(kind, "imshow"))
+        {
+            PlotOpts o = _opts_of(items);
+            if (_opt(&o, OPT_COLORBAR, !strcmp(kind, "heatmap")) != 0.0 && margin < PLOT_COLORBAR_SPACE)
+                bar_space = PLOT_COLORBAR_SPACE - margin;
+        }
         if (!strcmp(kind, "heatmap") || !strcmp(kind, "contour"))
         {
             has_grid_plot = 1;
@@ -2607,7 +2603,7 @@ Value pt_show(VM *vm, int argc, Value *argv)
 
     if (has_grid_plot && grid_rows > 0 && grid_cols > 0)
     {
-        int plot_width = W - left_margin - margin;
+        int plot_width = W - left_margin - margin - bar_space;
         int plot_height = H - 2 * margin;
         if (grid_fill_plot)
         {
@@ -2715,6 +2711,7 @@ Value pt_show(VM *vm, int argc, Value *argv)
             continue;
         const char *kind = AS_CSTRING(*k0);
 
+        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
         DrawContext dc = {r, chart, W, H, left_margin, margin, _palette_color(series_index)};
 
         if (!strcmp(kind, "legend"))
@@ -2752,8 +2749,7 @@ Value pt_show(VM *vm, int argc, Value *argv)
         {
             _draw_imshow(&dc, items,
                          heatmap_start_x, heatmap_start_y,
-                         heatmap_width, heatmap_height,
-                         border_right, border_top, border_bottom);
+                         heatmap_width, heatmap_height);
             series_index++;
         }
         else if (!strcmp(kind, "heatmap"))
@@ -2809,7 +2805,9 @@ Value pt_show(VM *vm, int argc, Value *argv)
         TTF_CloseFont(legend_font);
 
     SDL_RenderSetViewport(r, &old_viewport);
-    SDL_RenderPresent(r);
+    /* The draw loop presents animated canvases itself. */
+    if (IS_NIL(ctx->frame_callback))
+        SDL_RenderPresent(r);
     return argv[0];
 }
 

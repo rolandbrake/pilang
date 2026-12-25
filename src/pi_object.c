@@ -549,7 +549,7 @@ Object *new_context(void)
     ctx->clip_rect = (SDL_Rect){0, 0, 0, 0};
     ctx->clip_enabled = FALSE;
     ctx->plot_subplots_cleared = FALSE;
-    ctx->active_plot3d = NULL;
+    ctx->plot3d_charts = NULL;
 
     return (Object *)ctx;
 }

@@ -263,6 +263,8 @@ EM_JS(void, _web_start_loop, (), {
         const keepRunning = Module._dw_web_runFrame();
         window.__piFrameResults = window.__piFrameResults || [];
         window.__piFrameResults.push(keepRunning);
+        if (window.__piFrameResults.length > 256)
+            window.__piFrameResults.shift();
         if (keepRunning)
         {
             Module.piFrameLoop = requestAnimationFrame(tick);
@@ -860,7 +862,9 @@ void dw_cleanupContext(PiContext *ctx)
     }
 #endif
     ctx->frame_callback = NEW_NIL();
-    ctx->active_plot3d = NULL;
+    if (ctx->plot3d_charts)
+        list_free(ctx->plot3d_charts);
+    ctx->plot3d_charts = NULL;
     ctx->font = NULL;
 
     while (ctx->_transform_stack != NULL)

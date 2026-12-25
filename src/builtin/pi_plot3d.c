@@ -13,6 +13,7 @@
 #include "../pi_object.h"
 
 #include "pi_builtin.h"
+#include "pi_plot.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -74,7 +75,7 @@ static void _draw_TextAngle(SDL_Renderer *r, TTF_Font *font, const char *text,
                             int x, int y, int rgb, int center_x, int center_y,
                             double angle)
 {
-    if (!font || !text)
+    if (!font || !text || !text[0])
         return;
 
     int old_style = TTF_GetFontStyle(font);
@@ -84,28 +85,42 @@ static void _draw_TextAngle(SDL_Renderer *r, TTF_Font *font, const char *text,
         (Uint8)((rgb >> 16) & 255),
         (Uint8)((rgb >> 8) & 255),
         (Uint8)(rgb & 255),
-        255,
-    };
+        255};
 
     SDL_Surface *surface = TTF_RenderUTF8_Blended(font, text, color);
+
+    TTF_SetFontStyle(font, old_style);
+
     if (!surface)
         return;
 
     SDL_Texture *texture = SDL_CreateTextureFromSurface(r, surface);
-    if (texture)
-    {
-        SDL_Rect dst = {x, y, surface->w, surface->h};
-        if (center_x)
-            dst.x -= surface->w / 2;
-        if (center_y)
-            dst.y -= surface->h / 2;
 
-        SDL_RenderCopyEx(r, texture, NULL, &dst, angle, NULL, SDL_FLIP_NONE);
-        SDL_DestroyTexture(texture);
-    }
+    int tw = surface->w, th = surface->h;
 
     SDL_FreeSurface(surface);
-    TTF_SetFontStyle(font, old_style);
+
+    if (!texture)
+        return;
+
+    SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+    SDL_SetTextureScaleMode(texture, SDL_ScaleModeLinear);
+
+    SDL_Rect dst = {x, y, tw, th};
+
+    if (center_x)
+        dst.x -= tw / 2;
+
+    if (center_y)
+        dst.y -= th / 2;
+
+    if (angle == 0.0)
+        SDL_RenderCopy(r, texture, NULL, &dst);
+    else
+        SDL_RenderCopyEx(r, texture, NULL, &dst,
+                         angle, NULL, SDL_FLIP_NONE);
+
+    SDL_DestroyTexture(texture);
 }
 
 static void _draw_TextAt(SDL_Renderer *r, TTF_Font *font, const char *text,
@@ -124,38 +139,10 @@ static void _format_tick(char *buffer, size_t size, double value)
         snprintf(buffer, size, "%.2f", value);
 }
 
-static void _heat_rgb(double t, Uint8 *R, Uint8 *G, Uint8 *B)
-{
-    if (t < 0.0)
-        t = 0.0;
-    if (t > 1.0)
-        t = 1.0;
-
-    double stops[][3] = {
-        {68, 1, 84},
-        {59, 82, 139},
-        {33, 145, 140},
-        {94, 201, 98},
-        {253, 231, 37},
-    };
-
-    double scaled = t * 4.0;
-    int i = (int)floor(scaled);
-    if (i < 0)
-        i = 0;
-    if (i > 3)
-        i = 3;
-
-    double f = scaled - i;
-    *R = (Uint8)(stops[i][0] + (stops[i + 1][0] - stops[i][0]) * f);
-    *G = (Uint8)(stops[i][1] + (stops[i + 1][1] - stops[i][1]) * f);
-    *B = (Uint8)(stops[i][2] + (stops[i + 1][2] - stops[i][2]) * f);
-}
-
-static int _heat_color(double t)
+static int _heat_color(int cmap, double t)
 {
     Uint8 R, G, B;
-    _heat_rgb(t, &R, &G, &B);
+    _cmap_rgb(cmap, t, &R, &G, &B);
     return ((int)R << 16) | ((int)G << 8) | (int)B;
 }
 
@@ -205,14 +192,18 @@ static void _draw_ThickLine(SDL_Renderer *r, int x0, int y0, int x1, int y1, int
 
     double nx = -dy / len;
     double ny = dx / len;
-    int half = thickness / 2;
-
-    for (int i = -half; i <= half; i++)
-    {
-        int ox = (int)lrint(nx * i);
-        int oy = (int)lrint(ny * i);
-        SDL_RenderDrawLine(r, x0 + ox, y0 + oy, x1 + ox, y1 + oy);
-    }
+    /* One filled quad: offset copies of a line leave gaps on diagonals. */
+    nx *= thickness / 2.0;
+    ny *= thickness / 2.0;
+    SDL_Color c;
+    SDL_GetRenderDrawColor(r, &c.r, &c.g, &c.b, &c.a);
+    SDL_Vertex v[4] = {
+        {{(float)(x0 + nx), (float)(y0 + ny)}, c, {0, 0}},
+        {{(float)(x1 + nx), (float)(y1 + ny)}, c, {0, 0}},
+        {{(float)(x1 - nx), (float)(y1 - ny)}, c, {0, 0}},
+        {{(float)(x0 - nx), (float)(y0 - ny)}, c, {0, 0}}};
+    const int order[6] = {0, 1, 2, 0, 2, 3};
+    SDL_RenderGeometry(r, NULL, v, 4, order, 6);
 }
 
 static Value _make_plot3dSeries(VM *vm, PiChart3D *chart, const char *kind, List *tail)
@@ -255,6 +246,10 @@ static Value _make_plot3dTensorSeries(VM *vm, int argc, Value *argv,
     }
 
     PiChart3D *chart = AS_CHART3D(argv[0]);
+    PlotOpts o = _read_opts(vm, kind,
+                            !strcmp(kind, "surface") ? " color high_color cmap colorbar label "
+                            : !strcmp(kind, "mesh")  ? " color high_color cmap colorbar label width "
+                                                     : " color width ");
     List *tail = list_create(VALUE_SIZE);
     _list_add(tail, &argv[1]);
 
@@ -267,6 +262,7 @@ static Value _make_plot3dTensorSeries(VM *vm, int argc, Value *argv,
         }
     }
 
+    _opts_append(vm, tail, &o);
     return _make_plot3dSeries(vm, chart, kind, tail);
 }
 
@@ -278,7 +274,20 @@ Value pt3d_chart(VM *vm, int argc, Value *argv)
         return NIL_VAL;
     }
 
-    return NEW_OBJ(add_obj(vm, new_chart3d(AS_CONTEXT(argv[0]))));
+    _kw_check(vm, "chart", " title xlabel ylabel zlabel grid azimuth elevation distance ");
+    PiChart3D *chart = (PiChart3D *)new_chart3d(AS_CONTEXT(argv[0]));
+    Value result = NEW_OBJ(add_obj(vm, (Object *)chart));
+    _kw_setText(vm, "title", &chart->title);
+    _kw_setText(vm, "xlabel", &chart->xlabel);
+    _kw_setText(vm, "ylabel", &chart->ylabel);
+    _kw_setText(vm, "zlabel", &chart->zlabel);
+    double flag;
+    if (_kw_number(vm, "grid", &flag))
+        chart->show_grid = flag != 0.0;
+    _kw_number(vm, "azimuth", &chart->azimuth);
+    _kw_number(vm, "elevation", &chart->elevation);
+    _kw_number(vm, "distance", &chart->distance);
+    return result;
 }
 
 Value pt3d_surface(VM *vm, int argc, Value *argv)
@@ -320,6 +329,7 @@ Value pt3d_scatter(VM *vm, int argc, Value *argv)
     }
 
     PiChart3D *chart = AS_CHART3D(argv[0]);
+    PlotOpts o = _read_opts(vm, "scatter", " color size alpha ");
     List *tail = list_create(VALUE_SIZE);
 
     int option_start = 0;
@@ -345,91 +355,88 @@ Value pt3d_scatter(VM *vm, int argc, Value *argv)
         }
     }
 
+    _opts_append(vm, tail, &o);
     return _make_plot3dSeries(vm, chart, "scatter", tail);
 }
 
-static void _chart3d_setLabel(char **dst, Value value)
+static Value _chart3d_label(VM *vm, int argc, Value *argv, const char *func, int which)
 {
-    if (*dst)
-        free(*dst);
-    *dst = strdup(AS_CSTRING(value));
+    if (argc < 1 || !IS_CHART3D(argv[0]))
+    {
+        vm_errorf(vm, "%s() takes a plot3d chart", func);
+        return NIL_VAL;
+    }
+    _kw_check(vm, func, " text ");
+    const char *text = argc > 1 && IS_STRING(argv[1]) ? AS_CSTRING(argv[1]) : _kw_string(vm, "text");
+    if (!text)
+    {
+        vm_errorf(vm, "%s() takes a string", func);
+        return NIL_VAL;
+    }
+    PiChart3D *chart = AS_CHART3D(argv[0]);
+    char **slots[] = {&chart->title, &chart->xlabel, &chart->ylabel, &chart->zlabel};
+    free(*slots[which]);
+    *slots[which] = strdup(text);
+    return argv[0];
 }
 
 Value pt3d_title(VM *vm, int argc, Value *argv)
 {
-    if (argc < 2 || !IS_CHART3D(argv[0]) || !IS_STRING(argv[1]))
-    {
-        vm_error(vm, "title() takes a plot3d chart and string");
-        return NIL_VAL;
-    }
-
-    _chart3d_setLabel(&AS_CHART3D(argv[0])->title, argv[1]);
-    return argv[0];
+    return _chart3d_label(vm, argc, argv, "title", 0);
 }
 
 Value pt3d_xlabel(VM *vm, int argc, Value *argv)
 {
-    if (argc < 2 || !IS_CHART3D(argv[0]) || !IS_STRING(argv[1]))
-    {
-        vm_error(vm, "xlabel() takes a plot3d chart and string");
-        return NIL_VAL;
-    }
-
-    _chart3d_setLabel(&AS_CHART3D(argv[0])->xlabel, argv[1]);
-    return argv[0];
+    return _chart3d_label(vm, argc, argv, "xlabel", 1);
 }
 
 Value pt3d_ylabel(VM *vm, int argc, Value *argv)
 {
-    if (argc < 2 || !IS_CHART3D(argv[0]) || !IS_STRING(argv[1]))
-    {
-        vm_error(vm, "ylabel() takes a plot3d chart and string");
-        return NIL_VAL;
-    }
-
-    _chart3d_setLabel(&AS_CHART3D(argv[0])->ylabel, argv[1]);
-    return argv[0];
+    return _chart3d_label(vm, argc, argv, "ylabel", 2);
 }
 
 Value pt3d_zlabel(VM *vm, int argc, Value *argv)
 {
-    if (argc < 2 || !IS_CHART3D(argv[0]) || !IS_STRING(argv[1]))
-    {
-        vm_error(vm, "zlabel() takes a plot3d chart and string");
-        return NIL_VAL;
-    }
-
-    _chart3d_setLabel(&AS_CHART3D(argv[0])->zlabel, argv[1]);
-    return argv[0];
+    return _chart3d_label(vm, argc, argv, "zlabel", 3);
 }
 
 Value pt3d_grid(VM *vm, int argc, Value *argv)
 {
-    if (argc < 2 || !IS_CHART3D(argv[0]))
+    if (argc < 1 || !IS_CHART3D(argv[0]))
     {
-        vm_error(vm, "grid() takes a plot3d chart and boolean");
+        vm_error(vm, "grid() takes a plot3d chart");
         return NIL_VAL;
     }
-
-    AS_CHART3D(argv[0])->show_grid = IS_BOOL(argv[1]) ? AS_BOOL(argv[1]) : (IS_NUM(argv[1]) && AS_NUM(argv[1]) != 0.0);
+    _kw_check(vm, "grid", " enabled ");
+    double flag = 1.0;
+    if (argc > 1)
+        flag = IS_BOOL(argv[1]) ? AS_BOOL(argv[1]) : (IS_NUM(argv[1]) && AS_NUM(argv[1]) != 0.0);
+    else
+        _kw_number(vm, "enabled", &flag);
+    AS_CHART3D(argv[0])->show_grid = flag != 0.0;
     return argv[0];
 }
 
 Value pt3d_view(VM *vm, int argc, Value *argv)
 {
-    if (argc < 3 || !IS_CHART3D(argv[0]) || !IS_NUM(argv[1]) || !IS_NUM(argv[2]))
+    if (argc < 1 || !IS_CHART3D(argv[0]))
     {
-        vm_error(vm, "view() takes a plot3d chart, azimuth, and elevation");
+        vm_error(vm, "view() takes a plot3d chart");
         return NIL_VAL;
     }
-
+    _kw_check(vm, "view", " azimuth elevation distance ");
     PiChart3D *chart = AS_CHART3D(argv[0]);
-    chart->azimuth = AS_NUM(argv[1]);
-    chart->elevation = AS_NUM(argv[2]);
 
+    if (argc > 1 && IS_NUM(argv[1]))
+        chart->azimuth = AS_NUM(argv[1]);
+    if (argc > 2 && IS_NUM(argv[2]))
+        chart->elevation = AS_NUM(argv[2]);
     if (argc > 3 && IS_NUM(argv[3]))
         chart->distance = AS_NUM(argv[3]);
 
+    _kw_number(vm, "azimuth", &chart->azimuth);
+    _kw_number(vm, "elevation", &chart->elevation);
+    _kw_number(vm, "distance", &chart->distance);
     return argv[0];
 }
 
@@ -463,15 +470,23 @@ static int _chart3d_HasSubplot(PiChart3D *chart)
 
 Value pt3d_subplot(VM *vm, int argc, Value *argv)
 {
-    if (argc < 4 || !IS_CHART3D(argv[0]) || !IS_NUM(argv[1]) || !IS_NUM(argv[2]) || !IS_NUM(argv[3]))
+    if (argc < 1 || !IS_CHART3D(argv[0]))
     {
-        vm_error(vm, "subplot() takes a plot3d chart, rows, columns, and 1-based index");
+        vm_error(vm, "subplot() takes a plot3d chart as first argument");
         return NIL_VAL;
     }
+    _kw_check(vm, "subplot", " rows cols index ");
+    double grid[3] = {1, 1, 1};
+    for (int i = 0; i < 3; i++)
+        if (argc > i + 1 && IS_NUM(argv[i + 1]))
+            grid[i] = AS_NUM(argv[i + 1]);
+    _kw_number(vm, "rows", &grid[0]);
+    _kw_number(vm, "cols", &grid[1]);
+    _kw_number(vm, "index", &grid[2]);
 
-    int rows = (int)AS_NUM(argv[1]);
-    int cols = (int)AS_NUM(argv[2]);
-    int index = (int)AS_NUM(argv[3]);
+    int rows = (int)grid[0];
+    int cols = (int)grid[1];
+    int index = (int)grid[2];
 
     if (rows < 1 || cols < 1 || index < 1 || index > rows * cols)
     {
@@ -501,6 +516,7 @@ typedef struct
 {
     double azimuth;
     double elevation;
+    double ca, sa, ce, se;
     double sx, sy, sz;
     int cx, cy;
     double scale;
@@ -597,10 +613,8 @@ static Point2D _project_vec(Projector3D *p, Vec3 v)
         - x and y rotate around z by azimuth
         - elevation tilts the ground plane down
     */
-    double ca = cos(p->azimuth);
-    double sa = sin(p->azimuth);
-    double ce = cos(p->elevation);
-    double se = sin(p->elevation);
+    double ca = p->ca, sa = p->sa;
+    double ce = p->ce, se = p->se;
 
     double sx = v.x * ca - v.y * sa;
     double sy = v.x * sa * se + v.y * ca * se - v.z * ce;
@@ -646,6 +660,10 @@ static Projector3D _make_projector(PiChart3D *chart, SDL_Rect plot)
 
     p.azimuth = az * M_PI / 180.0;
     p.elevation = el * M_PI / 180.0;
+    p.ca = cos(p.azimuth);
+    p.sa = sin(p.azimuth);
+    p.ce = cos(p.elevation);
+    p.se = sin(p.elevation);
 
     p.cx = plot.x + plot.w / 2;
     /* True visual center. Keep enough bottom margin for Y/X ticks and labels. */
@@ -748,6 +766,7 @@ static void _draw_DepthTriangle(SDL_Renderer *r, double *zbuf, int W, int H,
     if (max_y >= H)
         max_y = H - 1;
 
+    double inv_area = 1.0 / area;
     _set_drawColor(r, color, 255);
 
     for (int y = min_y; y <= max_y; y++)
@@ -756,9 +775,9 @@ static void _draw_DepthTriangle(SDL_Renderer *r, double *zbuf, int W, int H,
         {
             double px = x + 0.5;
             double py = y + 0.5;
-            double w0 = _edge_value(b, c, px, py) / area;
-            double w1 = _edge_value(c, a, px, py) / area;
-            double w2 = _edge_value(a, b, px, py) / area;
+            double w0 = _edge_value(b, c, px, py) * inv_area;
+            double w1 = _edge_value(c, a, px, py) * inv_area;
+            double w2 = _edge_value(a, b, px, py) * inv_area;
 
             if (w0 < -1e-9 || w1 < -1e-9 || w2 < -1e-9)
                 continue;
@@ -1091,14 +1110,21 @@ typedef struct
     int high_color;
     int custom_heatmap;
     int show_colorbar;
+    int cmap;
+    int width;
+    char label[64];
 } Plot3DSeriesStyle;
 
 static Plot3DSeriesStyle _series_style(List *items, int fallback)
 {
     Plot3DSeriesStyle style;
     style.line_color = fallback;
-    style.low_color = _heat_color(0.0);
-    style.high_color = _heat_color(1.0);
+    PlotOpts o = _opts_of(items);
+    style.cmap = (int)_opt(&o, OPT_CMAP, 0);
+    style.width = _clamp_int((int)_opt(&o, OPT_WIDTH, 1), 1, 64);
+    snprintf(style.label, sizeof(style.label), "%s", o.label);
+    style.low_color = _heat_color(style.cmap, 0.0);
+    style.high_color = _heat_color(style.cmap, 1.0);
     style.custom_heatmap = 0;
     style.show_colorbar = 0;
 
@@ -1127,6 +1153,18 @@ static Plot3DSeriesStyle _series_style(List *items, int fallback)
         }
     }
 
+    if (!isnan(o.v[OPT_COLOR]))
+    {
+        style.line_color = (int)o.v[OPT_COLOR];
+        style.low_color = style.line_color;
+    }
+    if (!isnan(o.v[OPT_HIGH_COLOR]))
+    {
+        style.high_color = (int)o.v[OPT_HIGH_COLOR];
+        style.custom_heatmap = 1;
+    }
+    style.show_colorbar = _opt(&o, OPT_COLORBAR, style.show_colorbar) != 0.0;
+
     return style;
 }
 
@@ -1134,66 +1172,20 @@ static int _heatmap_StyleColor(Plot3DSeriesStyle *style, double t)
 {
     if (style->custom_heatmap)
         return _blend_rgb(style->low_color, style->high_color, t);
-    return _heat_color(t);
+    return _heat_color(style->cmap, t);
 }
 
-static void _draw_colorbar(SDL_Renderer *r, TTF_Font *font,
-                           SurfaceData *data, Plot3DSeriesStyle *style)
+static void _draw_colorbar(SDL_Renderer *r, SurfaceData *data, Plot3DSeriesStyle *style)
 {
-    int W = 0;
-    int H = 0;
-    if (SDL_GetRendererOutputSize(r, &W, &H) != 0 || W <= 0 || H <= 0)
-        return;
+    SDL_Rect view;
+    SDL_RenderGetViewport(r, &view); /* stays inside the subplot cell */
 
-    int bar_w = 14;
-    int right_margin = 74;
-    int max_h = H - 96;
-    if (max_h < 40)
-        max_h = H > 20 ? H - 20 : H;
-
-    int bar_h = (int)lrint(H * 0.42);
-    if (bar_h < 120)
-        bar_h = 120;
-    if (bar_h > max_h)
-        bar_h = max_h;
-    if (bar_h < 2)
-        return;
-
-    int x = W - right_margin;
-    int y = (H - bar_h) / 2;
-    if (x < W / 2)
-        x = W - 48;
-    if (y < 48)
-        y = 48;
-
-    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-    for (int i = 0; i < bar_h; i++)
-    {
-        double t = 1.0 - (double)i / (double)(bar_h - 1);
-        _set_drawColor(r, _heatmap_StyleColor(style, t), 255);
-        SDL_RenderDrawLine(r, x, y + i, x + bar_w, y + i);
-    }
-
-    _set_drawColor(r, 0x222222, 255);
-    SDL_Rect border = {x, y, bar_w, bar_h};
-    SDL_RenderDrawRect(r, &border);
-
-    char label[64];
-    const int tick_count = 4;
-    for (int i = 0; i <= tick_count; i++)
-    {
-        double t = (double)i / (double)tick_count;
-        int ty = y + (int)lrint((1.0 - t) * (double)(bar_h - 1));
-        double value = data->zmin + (data->zmax - data->zmin) * t;
-
-        _set_drawColor(r, 0x222222, 255);
-        SDL_RenderDrawLine(r, x - 4, ty, x + bar_w + 4, ty);
-
-        _format_tick(label, sizeof(label), value);
-        _draw_TextAt(r, font, label, x + bar_w + 10, ty, PLOT3D_TEXT, 0, 1);
-    }
-
-    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
+    int height = (int)lrint(view.h * 0.55);
+    _plot_colorbar(r, view.w - PLOT_COLORBAR_SPACE, (view.h - height) / 2, height,
+                   data->zmin, data->zmax, style->cmap,
+                   style->custom_heatmap ? style->low_color : -1,
+                   style->custom_heatmap ? style->high_color : -1,
+                   style->label, view.w - 2);
 }
 
 typedef struct
@@ -1202,6 +1194,7 @@ typedef struct
     Point2D p;
     int color;
     int radius;
+    Uint8 alpha;
 } ScatterPoint3D;
 
 static int _compare_ScatterBackToFront(const void *a, const void *b)
@@ -1216,13 +1209,13 @@ static int _compare_ScatterBackToFront(const void *a, const void *b)
     return 0;
 }
 
-static void _draw_FilledCircle(SDL_Renderer *r, int cx, int cy, int radius, int fill, int border)
+static void _draw_FilledCircle(SDL_Renderer *r, int cx, int cy, int radius, int fill, Uint8 alpha, int border)
 {
     if (radius < 1)
         radius = 1;
 
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-    _set_drawColor(r, fill, 230);
+    _set_drawColor(r, fill, alpha);
     for (int dy = -radius; dy <= radius; dy++)
     {
         int dx = (int)floor(sqrt((double)(radius * radius - dy * dy)));
@@ -1315,6 +1308,9 @@ static int _scatter_OptionStart(List *items)
 
 static int _scatter_color(List *items, int fallback)
 {
+    PlotOpts o = _opts_of(items);
+    if (!isnan(o.v[OPT_COLOR]))
+        return (int)o.v[OPT_COLOR];
     int start = _scatter_OptionStart(items);
     if (LIST_SIZE(items) > start)
     {
@@ -1327,6 +1323,9 @@ static int _scatter_color(List *items, int fallback)
 
 static int _scatter_radius(List *items, int fallback)
 {
+    PlotOpts o = _opts_of(items);
+    if (o.v[OPT_SIZE] >= 1)
+        return _clamp_int((int)o.v[OPT_SIZE], 1, 100);
     int start = _scatter_OptionStart(items);
     if (LIST_SIZE(items) > start + 1)
     {
@@ -1468,6 +1467,8 @@ static void _draw_AllScatter3d(SDL_Renderer *r, TTF_Font *font,
         int color = _scatter_color(items, _plot3d_PaletteColor(scatter_series_index));
         int radius = _scatter_radius(items, 5);
         int n = _scatter_count(items);
+        PlotOpts o = _opts_of(items);
+        Uint8 alpha = (Uint8)(fmax(0.0, fmin(1.0, _opt(&o, OPT_ALPHA, 230 / 255.0))) * 255);
 
         for (int i = 0; i < n; i++)
         {
@@ -1481,6 +1482,7 @@ static void _draw_AllScatter3d(SDL_Renderer *r, TTF_Font *font,
             points[count].p = _project_PlotData(proj, &data, x, y, z);
             points[count].color = color;
             points[count].radius = radius;
+            points[count].alpha = alpha;
             count++;
         }
 
@@ -1500,6 +1502,7 @@ static void _draw_AllScatter3d(SDL_Renderer *r, TTF_Font *font,
                            (int)lrint(points[i].p.y),
                            points[i].radius,
                            shaded,
+                           points[i].alpha,
                            0x111111);
     }
 
@@ -1668,17 +1671,17 @@ static void _draw_SurfaceLike(SDL_Renderer *r, TTF_Font *font,
     }
     else if (mode == 1)
     {
-        _draw_WireGrid(r, proj, &data, &style, 1, 1);
+        _draw_WireGrid(r, proj, &data, &style, 1, style.width);
     }
     else
     {
-        _draw_WireGrid(r, proj, &data, &style, 0, 1);
+        _draw_WireGrid(r, proj, &data, &style, 0, style.width);
     }
 
     _draw_AxesTicksLabels(r, font, chart, proj, &data);
 
     if (style.show_colorbar && mode != 2)
-        _draw_colorbar(r, font, &data, &style);
+        _draw_colorbar(r, &data, &style);
 }
 
 /*
@@ -1818,6 +1821,17 @@ static void _plot3d_render(PiChart3D *chart, int present)
 
     /* No gray plot rectangle and no plot border. The 3D scene is drawn directly on the white canvas. */
 
+    for (int si = 0; si < LIST_SIZE(chart->series); si++)
+    {
+        List *items = AS_LIST(*(Value *)_list_getAt(chart->series, si))->items;
+        const char *kind = AS_CSTRING(*(Value *)_list_getAt(items, 0));
+        if ((!strcmp(kind, "surface") || !strcmp(kind, "mesh")) && _series_style(items, 0).show_colorbar)
+        {
+            plot.w -= PLOT_COLORBAR_SPACE;
+            break;
+        }
+    }
+
     Projector3D projector = _make_projector(chart, plot);
     int tick_size = _clamp_int(min_side / 34, 8, 11);
     int title_size = _clamp_int(min_side / 22, 11, 18);
@@ -1868,12 +1882,55 @@ static void _plot3d_render(PiChart3D *chart, int present)
         SDL_RenderPresent(r);
 }
 
+/* Set when a frame callback has just drawn its own charts. */
+static PiContext *drawn_by_callback = NULL;
+
+/* Remembers a shown chart. It replaces whatever used the same subplot cell, and
+   charts left over from a different grid layout. */
+static void _plot3d_remember(PiContext *ctx, PiChart3D *chart)
+{
+    List *old = ctx->plot3d_charts;
+    List *kept = list_create(VALUE_SIZE);
+
+    for (int i = 0; old && i < LIST_SIZE(old); i++)
+    {
+        Value *v = (Value *)_list_getAt(old, i);
+        PiChart3D *other = AS_CHART3D(*v);
+        if (other != chart &&
+            other->subplot_rows == chart->subplot_rows &&
+            other->subplot_cols == chart->subplot_cols &&
+            other->subplot_index != chart->subplot_index)
+            _list_add(kept, v);
+    }
+
+    Value value = NEW_OBJ((Object *)chart);
+    _list_add(kept, &value);
+
+    if (old)
+        list_free(old);
+    ctx->plot3d_charts = kept;
+}
+
+/* Called by the draw loop before it presents a frame. */
 void pt3d_RedrawContext(PiContext *ctx)
 {
-    if (!ctx || !ctx->active_plot3d)
+    if (!ctx || !ctx->plot3d_charts)
         return;
 
-    _plot3d_render(ctx->active_plot3d, 0);
+    if (drawn_by_callback == ctx)
+    {
+        drawn_by_callback = NULL;
+        return;
+    }
+
+    /* Cell 1 clears the whole canvas, so it has to be drawn first. */
+    for (int first = 1; first >= 0; first--)
+        for (int i = 0; i < LIST_SIZE(ctx->plot3d_charts); i++)
+        {
+            PiChart3D *chart = AS_CHART3D(*(Value *)_list_getAt(ctx->plot3d_charts, i));
+            if ((chart->subplot_index == 1) == first)
+                _plot3d_render(chart, 0);
+        }
 }
 
 Value pt3d_show(VM *vm, int argc, Value *argv)
@@ -1885,10 +1942,19 @@ Value pt3d_show(VM *vm, int argc, Value *argv)
     }
 
     PiChart3D *chart = AS_CHART3D(argv[0]);
-    if (chart->ctx)
-        chart->ctx->active_plot3d = chart;
+    _kw_check(vm, "show", "");
 
-    _plot3d_render(chart, 1);
+    /* With a frame callback the draw loop presents once, after every chart is
+       drawn. Presenting here would put half finished frames on screen. */
+    int animated = chart->ctx && !IS_NIL(chart->ctx->frame_callback);
+    if (chart->ctx)
+    {
+        _plot3d_remember(chart->ctx, chart);
+        if (animated)
+            drawn_by_callback = chart->ctx;
+    }
+
+    _plot3d_render(chart, !animated);
     return argv[0];
 }
 
