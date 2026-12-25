@@ -4,46 +4,77 @@
 
 #include "pi_math.h"
 #include "pi_builtin.h"
+#include "tensor/tn_math.h"
+#include "tensor/tn_reduce.h"
 #include "../common.h"
 
 // xoshiro32** uses four 32-bit state values. splitmix32 expands a single seed into this state.
 static uint32_t rng_state[4];
 static int rng_initialized = 0;
 
-Value pi_round(VM *vm, int argc, Value *argv)
+/* One implementation for numbers, lists and tensors.
+   `valid` may be NULL. It is checked for numbers and list elements; tensors
+   follow IEEE rules instead and give NaN or -inf, like tensor.log. */
+static Value _math_unary(VM *vm, int argc, Value *argv, double (*fn)(double),
+                         bool (*valid)(double), bool keep_dtype,
+                         const char *name, const char *domain)
 {
     if (argc == 0)
-        vm_error(vm, "[round] expects a numeric value or a list of numeric values.");
+        vm_errorf(vm, "[%s] expects a number, a list of numbers or a tensor.", name);
 
     Value arg = argv[0];
 
+    if (IS_TENSOR(arg))
+        return tn_mapUnary(vm, AS_TENSOR(arg), fn, keep_dtype);
+
     if (is_numeric(arg))
-        return NEW_NUM(round(as_number(arg)));
-
-    else if (IS_LIST(arg))
     {
-        List *input = AS_CLIST(arg);
-        List *result = list_create(sizeof(Value));
-
-        for (int i = 0; i < input->size; i++)
-        {
-            Value item = *(Value *)_list_getAt(input, i);
-            if (!is_numeric(item))
-                vm_error(vm, "[round] All elements in the list must be numeric.");
-
-            double _round = round(as_number(item));
-            Value val = NEW_NUM(_round);
-            _list_add(result, &val);
-        }
-
-        PiList *list = (PiList *)new_list(result);
-        list->is_numeric = TRUE;
-        return NEW_OBJ(list);
+        double x = as_number(arg);
+        if (valid && !valid(x))
+            vm_errorf(vm, "[%s] %s", name, domain);
+        return NEW_NUM(fn(x));
     }
-    else
-        vm_error(vm, "[round] expects a numeric value or a list of numeric values.");
-    return NEW_NIL();
+
+    if (!IS_LIST(arg))
+        vm_errorf(vm, "[%s] expects a number, a list of numbers or a tensor.", name);
+
+    List *input = AS_CLIST(arg);
+    List *result = list_create(sizeof(Value));
+
+    for (int i = 0; i < input->size; i++)
+    {
+        Value item = *(Value *)_list_getAt(input, i);
+        if (!is_numeric(item))
+            vm_errorf(vm, "[%s] All elements in the list must be numeric.", name);
+
+        double x = as_number(item);
+        if (valid && !valid(x))
+            vm_errorf(vm, "[%s] %s", name, domain);
+
+        Value value = NEW_NUM(fn(x));
+        _list_add(result, &value);
+    }
+
+    PiList *list = (PiList *)new_list(result);
+    list->is_numeric = TRUE;
+    return NEW_OBJ(list);
 }
+
+static bool _in_unitRange(double x) { return !(x < -1.0 || x > 1.0); }
+static bool _is_positive(double x) { return !(x <= 0.0); }
+static double _to_degrees(double x) { return x * RAD_TO_DEG; }
+static double _to_radians(double x) { return x * DEG_TO_RAD; }
+
+#define MATH_UNARY(func, name, fn, valid, keep, domain)                          \
+    Value func(VM *vm, int argc, Value *argv)                                    \
+    {                                                                            \
+        return _math_unary(vm, argc, argv, fn, valid, keep, name, domain);       \
+    }
+
+#define UNIT_DOMAIN "argument must be in the range [-1, 1]."
+#define POSITIVE_DOMAIN "input must be positive."
+
+MATH_UNARY(pi_round, "round", round, NULL, TRUE, NULL)
 
 // Used only for seeding xoshiro32**; it spreads nearby seeds into different internal states.
 static uint32_t _splitmix32(uint32_t *seed)
@@ -170,6 +201,9 @@ Value pi_min(VM *vm, int argc, Value *argv)
     if (argc == 0)
         vm_error(vm, "[min] expects numerical values or a list or set of numeric values.");
 
+    if (argc > 0 && IS_TENSOR(argv[0]))
+        return tn_min(vm, argc, argv);
+
     double min_val = 0;
     bool initialized = FALSE;
 
@@ -243,6 +277,9 @@ Value pi_max(VM *vm, int argc, Value *argv)
     if (argc == 0)
         vm_error(vm, "[max] expects numerical values or a list or set of numeric values.");
 
+    if (argc > 0 && IS_TENSOR(argv[0]))
+        return tn_max(vm, argc, argv);
+
     double max_val = 0;
     bool initialized = FALSE;
     if (argc > 1 && is_numeric(argv[0]))
@@ -310,464 +347,25 @@ Value pi_max(VM *vm, int argc, Value *argv)
     return NEW_NUM(max_val);
 }
 
-Value pi_abs(VM *vm, int argc, Value *argv)
-{
-    if (argc == 0)
-        vm_error(vm, "[abs] expects a numeric value or a list of numeric values.");
-
-    Value arg = argv[0];
-
-    if (is_numeric(arg))
-        return NEW_NUM(fabs(as_number(arg)));
-
-    else if (IS_LIST(arg))
-    {
-        List *input = AS_CLIST(arg);
-        List *result = list_create(sizeof(Value));
-
-        for (int i = 0; i < input->size; i++)
-        {
-            Value item = *(Value *)_list_getAt(input, i);
-            if (!is_numeric(item))
-                vm_error(vm, "[abs] All elements in the list must be numeric.");
-
-            double _abs = fabs(as_number(item));
-            Value val = NEW_NUM(_abs);
-            _list_add(result, &val);
-        }
-
-        PiList *list = (PiList *)new_list(result);
-        list->is_numeric = TRUE;
-        return NEW_OBJ(list);
-    }
-    else
-        vm_error(vm, "[abs] expects a numeric value or a list of numeric values.");
-
-    return NEW_NIL();
-}
-
-Value mt_floor(VM *vm, int argc, Value *argv)
-{
-    if (argc == 0)
-        vm_error(vm, "[floor] expects a numeric value or a list of numeric values.");
-
-    Value arg = argv[0];
-
-    if (is_numeric(arg))
-        return NEW_NUM(floor(as_number(arg)));
-
-    else if (IS_LIST(arg))
-    {
-        List *input = AS_CLIST(arg);
-        List *result = list_create(sizeof(Value));
-
-        for (int i = 0; i < input->size; i++)
-        {
-            Value item = *(Value *)_list_getAt(input, i);
-            if (!is_numeric(item))
-                vm_error(vm, "[floor] All elements in the list must be numeric.");
-
-            double _floor = floor(as_number(item));
-            Value val = NEW_NUM(_floor);
-            _list_add(result, &val);
-        }
-
-        PiList *list = (PiList *)new_list(result);
-        list->is_numeric = TRUE;
-        return NEW_OBJ(list);
-    }
-    else
-        vm_error(vm, "[floor] expects a numeric value or a list of numberic values.");
-    return NEW_NIL();
-}
-
-Value mt_ceil(VM *vm, int argc, Value *argv)
-{
-    if (argc == 0)
-        vm_error(vm, "[ceil] expects a numeric value or a list of numeric values.");
-
-    Value arg = argv[0];
-
-    if (is_numeric(arg))
-        return NEW_NUM(ceil(as_number(arg)));
-
-    else if (IS_LIST(arg))
-    {
-        List *input = AS_CLIST(arg);
-        List *result = list_create(sizeof(Value));
-
-        for (int i = 0; i < input->size; i++)
-        {
-            Value item = *(Value *)_list_getAt(input, i);
-            if (!is_numeric(item))
-                vm_error(vm, "[ceil] All elements in the list must be numeric.");
-
-            double _ceil = ceil(as_number(item));
-            Value val = NEW_NUM(_ceil);
-            _list_add(result, &val);
-        }
-
-        PiList *list = (PiList *)new_list(result);
-        list->is_numeric = TRUE;
-        return NEW_OBJ(list);
-    }
-    else
-        vm_error(vm, "[ceil] expects a numeric value or a list of numeric values.");
-    return NEW_NIL();
-}
-
-Value mt_sqrt(VM *vm, int argc, Value *argv)
-{
-    if (argc == 0)
-        vm_error(vm, "[sqrt] expects a numeric value or a list of numeric values.");
-
-    Value arg = argv[0];
-
-    if (is_numeric(arg))
-        return NEW_NUM(sqrt(as_number(arg)));
-
-    else if (IS_LIST(arg))
-    {
-        List *input = AS_CLIST(arg);
-        List *result = list_create(sizeof(Value));
-
-        for (int i = 0; i < input->size; i++)
-        {
-            Value item = *(Value *)_list_getAt(input, i);
-            if (!is_numeric(item))
-                vm_error(vm, "[sqrt] All elements in the list must be numeric.");
-
-            double _sqrt = sqrt(as_number(item));
-            Value val = NEW_NUM(_sqrt);
-            _list_add(result, &val);
-        }
-
-        PiList *list = (PiList *)new_list(result);
-        list->is_numeric = TRUE;
-        return NEW_OBJ(list);
-    }
-    else
-        vm_error(vm, "[sqrt] expects a numeric value or a list of numeric values.");
-    return NEW_NIL();
-}
-
-Value mt_sin(VM *vm, int argc, Value *argv)
-{
-    if (argc == 0)
-        vm_error(vm, "[sin] expects a numeric value or a list of numeric values.");
-
-    Value arg = argv[0];
-
-    if (is_numeric(arg))
-        return NEW_NUM(sin(as_number(arg)));
-
-    else if (IS_LIST(arg))
-    {
-        List *input = AS_CLIST(arg);
-        List *result = list_create(sizeof(Value));
-
-        for (int i = 0; i < input->size; i++)
-        {
-            Value item = *(Value *)_list_getAt(input, i);
-            if (!is_numeric(item))
-                vm_error(vm, "[sin] All elements in the list must be numeric.");
-
-            double _sin = sin(as_number(item));
-            Value val = NEW_NUM(_sin);
-            _list_add(result, &val);
-        }
-
-        PiList *list = (PiList *)new_list(result);
-        list->is_numeric = TRUE;
-        return NEW_OBJ(list);
-    }
-    else
-        vm_error(vm, "[sin] expects a numeric value or a list of numeric values.");
-    return NEW_NIL();
-}
-
-Value mt_cos(VM *vm, int argc, Value *argv)
-{
-    if (argc == 0)
-        vm_error(vm, "[cos] expects a numeric value or a list of numeric values.");
-
-    Value arg = argv[0];
-
-    if (is_numeric(arg))
-        return NEW_NUM(cos(as_number(arg)));
-
-    else if (IS_LIST(arg))
-    {
-        List *input = AS_CLIST(arg);
-        List *result = list_create(sizeof(Value));
-
-        for (int i = 0; i < input->size; i++)
-        {
-            Value item = *(Value *)_list_getAt(input, i);
-            if (!is_numeric(item))
-                vm_error(vm, "[cos] All elements in the list must be numeric.");
-
-            double _cos = cos(as_number(item));
-            Value val = NEW_NUM(_cos);
-            _list_add(result, &val);
-        }
-
-        PiList *list = (PiList *)new_list(result);
-        list->is_numeric = TRUE;
-        return NEW_OBJ(list);
-    }
-    else
-        vm_error(vm, "[cos] expects a numeric value or a list of numeric values.");
-    return NEW_NIL();
-}
-
-Value mt_asin(VM *vm, int argc, Value *argv)
-{
-    if (argc == 0)
-        vm_error(vm, "[asin] expects a numeric value or a list of numeric values.");
-
-    Value arg = argv[0];
-
-    if (is_numeric(arg))
-    {
-        double val = as_number(arg);
-        if (val < -1.0 || val > 1.0)
-            vm_error(vm, "[asin] argument must be in the range [-1, 1].");
-
-        double result = asin(val);
-        return NEW_NUM(result);
-    }
-    else if (IS_LIST(arg))
-    {
-        List *input = AS_CLIST(arg);
-        List *result = list_create(sizeof(Value));
-
-        for (int i = 0; i < input->size; i++)
-        {
-            Value item = *(Value *)_list_getAt(input, i);
-            if (!is_numeric(item))
-                vm_error(vm, "[asin] All elements in the list must be numeric.");
-
-            double val = as_number(item);
-            if (val < -1.0 || val > 1.0)
-                vm_error(vm, "[asin] All list elements must be in the range [-1, 1].");
-
-            double res = asin(val);
-            Value val_obj = NEW_NUM(res);
-            _list_add(result, &val_obj);
-        }
-
-        PiList *list = (PiList *)new_list(result);
-        list->is_numeric = TRUE;
-        return NEW_OBJ(list);
-    }
-    else
-        vm_error(vm, "[asin] expects a numeric value or a list of numeric values.");
-    return NEW_NIL();
-}
-
-Value mt_tan(VM *vm, int argc, Value *argv)
-{
-    if (argc == 0)
-        vm_error(vm, "[tan] expects a numeric value or a list of numeric values.");
-
-    Value arg = argv[0];
-
-    if (is_numeric(arg))
-        return NEW_NUM(tan(as_number(arg)));
-
-    else if (IS_LIST(arg))
-    {
-        List *input = AS_CLIST(arg);
-        List *result = list_create(sizeof(Value));
-
-        for (int i = 0; i < input->size; i++)
-        {
-            Value item = *(Value *)_list_getAt(input, i);
-            if (!is_numeric(item))
-                vm_error(vm, "[tan] All elements in the list must be numeric.");
-
-            double _tan = tan(as_number(item));
-            Value val = NEW_NUM(_tan);
-            _list_add(result, &val);
-        }
-
-        PiList *list = (PiList *)new_list(result);
-        list->is_numeric = TRUE;
-        return NEW_OBJ(list);
-    }
-    else
-        vm_error(vm, "[tan] expects a numeric value or a list of numeric values.");
-    return NEW_NIL();
-}
-
-Value mt_acos(VM *vm, int argc, Value *argv)
-{
-    if (argc == 0)
-        vm_error(vm, "[acos] expects a numeric value or a list of numeric values.");
-
-    Value arg = argv[0];
-
-    if (is_numeric(arg))
-    {
-        double val = as_number(arg);
-        if (val < -1.0 || val > 1.0)
-            vm_error(vm, "[acos] argument must be in the range [-1, 1].");
-
-        double result = acos(val);
-        return NEW_NUM(result);
-    }
-    else if (IS_LIST(arg))
-    {
-        List *input = AS_CLIST(arg);
-        List *result = list_create(sizeof(Value));
-
-        for (int i = 0; i < input->size; i++)
-        {
-            Value item = *(Value *)_list_getAt(input, i);
-            if (!is_numeric(item))
-                vm_error(vm, "[acos] All elements in the list must be numeric.");
-
-            double val = as_number(item);
-            if (val < -1.0 || val > 1.0)
-                vm_error(vm, "[acos] All list elements must be in the range [-1, 1].");
-
-            double res = acos(val);
-            Value val_obj = NEW_NUM(res);
-            _list_add(result, &val_obj);
-        }
-
-        PiList *list = (PiList *)new_list(result);
-        list->is_numeric = TRUE;
-        return NEW_OBJ(list);
-    }
-    else
-        vm_error(vm, "[acos] expects a numeric value or a list of numeric values.");
-
-    return NEW_NIL();
-}
-
-Value mt_atan(VM *vm, int argc, Value *argv)
-{
-    if (argc == 0)
-        vm_error(vm, "[atan] expects a numeric value or a list of numeric values.");
-
-    Value arg = argv[0];
-
-    if (is_numeric(arg))
-    {
-        double val = as_number(arg);
-        double result = atan(val);
-        return NEW_NUM(result);
-    }
-    else if (IS_LIST(arg))
-    {
-        List *input = AS_CLIST(arg);
-        List *result = list_create(sizeof(Value));
-
-        for (int i = 0; i < input->size; i++)
-        {
-            Value item = *(Value *)_list_getAt(input, i);
-            if (!is_numeric(item))
-                vm_error(vm, "[atan] All elements in the list must be numeric.");
-
-            double val = as_number(item);
-            double res = atan(val);
-            Value val_obj = NEW_NUM(res);
-            _list_add(result, &val_obj);
-        }
-
-        PiList *list = (PiList *)new_list(result);
-        list->is_numeric = TRUE;
-        return NEW_OBJ(list);
-    }
-    else
-        vm_error(vm, "[atan] expects a numeric value or a list of numeric values.");
-    return NEW_NIL();
-}
-
-Value mt_deg(VM *vm, int argc, Value *argv)
-{
-    if (argc == 0)
-        vm_error(vm, "[deg] expects a numeric value or a list of numeric values.");
-
-    Value arg = argv[0];
-
-    if (is_numeric(arg))
-    {
-        double val = as_number(arg);
-        double result = val * RAD_TO_DEG;
-        return NEW_NUM(result);
-    }
-    else if (IS_LIST(arg))
-    {
-        List *input = AS_CLIST(arg);
-        List *result = list_create(sizeof(Value));
-
-        for (int i = 0; i < input->size; i++)
-        {
-            Value item = *(Value *)_list_getAt(input, i);
-            if (!is_numeric(item))
-                vm_error(vm, "[deg] All elements in the list must be numeric.");
-
-            double val = as_number(item);
-            double res = val * RAD_TO_DEG;
-            Value val_obj = NEW_NUM(res);
-            _list_add(result, &val_obj);
-        }
-
-        PiList *list = (PiList *)new_list(result);
-        list->is_numeric = TRUE;
-        return NEW_OBJ(list);
-    }
-    else
-        vm_error(vm, "[deg] expects a numeric value or a list of numeric values.");
-
-    return NEW_NIL();
-}
-
-Value mt_rad(VM *vm, int argc, Value *argv)
-{
-    if (argc == 0)
-        vm_error(vm, "[rad] expects a numeric value or a list of numeric values.");
-
-    Value arg = argv[0];
-
-    if (is_numeric(arg))
-    {
-        double val = as_number(arg);
-        double result = val * DEG_TO_RAD;
-        return NEW_NUM(result);
-    }
-    else if (IS_LIST(arg))
-    {
-        List *input = AS_CLIST(arg);
-        List *result = list_create(sizeof(Value));
-
-        for (int i = 0; i < input->size; i++)
-        {
-            Value item = *(Value *)_list_getAt(input, i);
-            if (!is_numeric(item))
-                vm_error(vm, "[rad] All elements in the list must be numeric.");
-
-            double val = as_number(item);
-            double res = val * DEG_TO_RAD;
-            Value val_obj = NEW_NUM(res);
-            _list_add(result, &val_obj);
-        }
-
-        PiList *list = (PiList *)new_list(result);
-        list->is_numeric = TRUE;
-        return NEW_OBJ(list);
-    }
-    else
-        vm_error(vm, "[rad] expects a numeric value or a list of numeric values.");
-
-    return NEW_NIL();
-}
+MATH_UNARY(pi_abs, "abs", fabs, NULL, TRUE, NULL)
+MATH_UNARY(mt_floor, "floor", floor, NULL, TRUE, NULL)
+MATH_UNARY(mt_ceil, "ceil", ceil, NULL, TRUE, NULL)
+MATH_UNARY(mt_sqrt, "sqrt", sqrt, NULL, FALSE, NULL)
+MATH_UNARY(mt_sin, "sin", sin, NULL, FALSE, NULL)
+MATH_UNARY(mt_cos, "cos", cos, NULL, FALSE, NULL)
+MATH_UNARY(mt_tan, "tan", tan, NULL, FALSE, NULL)
+MATH_UNARY(mt_asin, "asin", asin, _in_unitRange, FALSE, UNIT_DOMAIN)
+MATH_UNARY(mt_acos, "acos", acos, _in_unitRange, FALSE, UNIT_DOMAIN)
+MATH_UNARY(mt_atan, "atan", atan, NULL, FALSE, NULL)
+MATH_UNARY(mt_deg, "deg", _to_degrees, NULL, FALSE, NULL)
+MATH_UNARY(mt_rad, "rad", _to_radians, NULL, FALSE, NULL)
 
 Value mt_sum(VM *vm, int argc, Value *argv)
 {
+    /* Same arguments as tensor.sum, so axis works too. */
+    if (argc > 0 && IS_TENSOR(argv[0]))
+        return tn_sum(vm, argc, argv);
+
     if (argc == 0 || !IS_LIST(argv[0]))
         vm_error(vm, "[sum] expects a single list of numeric values.");
 
@@ -785,130 +383,17 @@ Value mt_sum(VM *vm, int argc, Value *argv)
     return NEW_NUM(total);
 }
 
-Value mt_exp(VM *vm, int argc, Value *argv)
-{
-    if (argc == 0)
-        vm_error(vm, "[exp] expects a numeric value or a list of numeric values.");
-
-    Value arg = argv[0];
-
-    if (is_numeric(arg))
-        return NEW_NUM(exp(as_number(arg)));
-
-    else if (IS_LIST(arg))
-    {
-        List *input = AS_CLIST(arg);
-        List *result = list_create(sizeof(Value));
-
-        for (int i = 0; i < input->size; i++)
-        {
-            Value item = *(Value *)_list_getAt(input, i);
-            if (!is_numeric(item))
-                vm_error(vm, "[exp] All elements in the list must be numeric.");
-
-            double val = exp(as_number(item));
-            Value v = NEW_NUM(val);
-            _list_add(result, &v);
-        }
-
-        PiList *list = (PiList *)new_list(result);
-        list->is_numeric = TRUE;
-        return NEW_OBJ(list);
-    }
-    else
-        vm_error(vm, "[exp] expects a numeric value or a list of numeric values.");
-
-    return NEW_NIL();
-}
-
-Value mt_log2(VM *vm, int argc, Value *argv)
-{
-    if (argc == 0)
-        vm_error(vm, "[log2] expects a numeric value or a list of numeric values.");
-
-    Value arg = argv[0];
-
-    if (is_numeric(arg))
-    {
-        double num = as_number(arg);
-        if (num <= 0)
-            vm_error(vm, "[log2] input must be positive.");
-        return NEW_NUM(log2(num));
-    }
-    else if (IS_LIST(arg))
-    {
-        List *input = AS_CLIST(arg);
-        List *result = list_create(sizeof(Value));
-
-        for (int i = 0; i < input->size; i++)
-        {
-            Value item = *(Value *)_list_getAt(input, i);
-            if (!is_numeric(item))
-                vm_error(vm, "[log2] All elements in the list must be numeric.");
-
-            double val = as_number(item);
-            if (val <= 0)
-                vm_error(vm, "[log2] All elements must be positive.");
-
-            Value v = NEW_NUM(log2(val));
-            _list_add(result, &v);
-        }
-
-        PiList *list = (PiList *)new_list(result);
-        list->is_numeric = TRUE;
-        return NEW_OBJ(list);
-    }
-    else
-        vm_error(vm, "[log2] expects a numeric value or a list of numeric values.");
-    return NEW_NIL();
-}
-
-Value mt_log10(VM *vm, int argc, Value *argv)
-{
-    if (argc == 0)
-        vm_error(vm, "[log10] expects a numeric value or a list of numeric values.");
-
-    Value arg = argv[0];
-
-    if (is_numeric(arg))
-    {
-        double num = as_number(arg);
-        if (num <= 0)
-            vm_error(vm, "[log10] input must be positive.");
-        return NEW_NUM(log10(num));
-    }
-    else if (IS_LIST(arg))
-    {
-        List *input = AS_CLIST(arg);
-        List *result = list_create(sizeof(Value));
-
-        for (int i = 0; i < input->size; i++)
-        {
-            Value item = *(Value *)_list_getAt(input, i);
-            if (!is_numeric(item))
-                vm_error(vm, "[log10] All elements in the list must be numeric.");
-
-            double val = as_number(item);
-            if (val <= 0)
-                vm_error(vm, "[log10] All elements must be positive.");
-
-            Value v = NEW_NUM(log10(val));
-            _list_add(result, &v);
-        }
-
-        PiList *list = (PiList *)new_list(result);
-        list->is_numeric = TRUE;
-        return NEW_OBJ(list);
-    }
-    else
-        vm_error(vm, "[log10] expects a numeric value or a list of numeric values.");
-    return NEW_NIL();
-}
+MATH_UNARY(mt_exp, "exp", exp, NULL, FALSE, NULL)
+MATH_UNARY(mt_log2, "log2", log2, _is_positive, FALSE, POSITIVE_DOMAIN)
+MATH_UNARY(mt_log10, "log10", log10, _is_positive, FALSE, POSITIVE_DOMAIN)
 
 Value pi_pow(VM *vm, int argc, Value *argv)
 {
     if (argc < 2)
         vm_error(vm, "[pow] expects exactly two arguments: base and exponent.");
+
+    if (IS_TENSOR(argv[0]) || IS_TENSOR(argv[1]))
+        return tn_pow(vm, argc, argv);
 
     Value base = argv[0];
     Value exponent = argv[1];
@@ -951,15 +436,7 @@ Value pi_pow(VM *vm, int argc, Value *argv)
     return NEW_NIL();
 }
 
-Value mt_logE(VM *vm, int argc, Value *argv)
-{
-    if (argc == 0 || !is_numeric(argv[0]))
-        vm_error(vm, "[log] expects a single numeric argument.");
-
-    double result = log(as_number(argv[0]));
-
-    return NEW_NUM(result);
-}
+MATH_UNARY(mt_logE, "logE", log, NULL, FALSE, NULL)
 
 Value mt_linspace(VM *vm, int argc, Value *argv)
 {

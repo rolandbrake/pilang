@@ -3,6 +3,10 @@
 
 #include "pi_tensor.h"
 
+/* Applies `fn` to every element. Integer and bool tensors give float64 results
+   unless keep_dtype is set. Shared by the math and tensor modules. */
+Value tn_mapUnary(VM *vm, PiTensor *source, double (*fn)(double), bool keep_dtype);
+
 Value tn_add(VM *vm, int argc, Value *argv);
 Value tn_sub(VM *vm, int argc, Value *argv);
 Value tn_mult(VM *vm, int argc, Value *argv);

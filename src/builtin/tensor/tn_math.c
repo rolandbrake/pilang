@@ -21,20 +21,51 @@ static double _tn_binaryValue(int operation, double a, double b)
 {
     switch (operation)
     {
-        case 0:  return fmax(a, b);
-        case 1:  return fmin(a, b);
-        case 2:  return a == b;
-        case 3:  return a < b;
-        case 4:  return a <= b;
-        case 5:  return a > b;
-        case 6:  return a >= b;
-        case 7:  return pow(a, b);
-        case 8:  return a * b;
-        case 9:  return a + b;
-        case 10: return a - b;
-        case 11: return a / b;
+    case 0:
+        return fmax(a, b);
+    case 1:
+        return fmin(a, b);
+    case 2:
+        return a == b;
+    case 3:
+        return a < b;
+    case 4:
+        return a <= b;
+    case 5:
+        return a > b;
+    case 6:
+        return a >= b;
+    case 7:
+        return pow(a, b);
+    case 8:
+        return a * b;
+    case 9:
+        return a + b;
+    case 10:
+        return a - b;
+    case 11:
+        return a / b;
     }
     return 0.0;
+}
+
+/* Flat index into `t` for element `index` of a broadcast result. */
+static int _tn_broadcastIndex(PiTensor *t, int index, int ndim, const int *shape)
+{
+    int flat = 0, stride = 1;
+    for (int axis = ndim - 1; axis >= 0; axis--)
+    {
+        int coord = index % shape[axis];
+        index /= shape[axis];
+
+        int own = axis - (ndim - t->ndim);
+        if (own < 0)
+            continue;
+        if (t->shape[own] != 1)
+            flat += coord * stride;
+        stride *= t->shape[own];
+    }
+    return flat;
 }
 
 static Value _tn_binary(VM *vm, int argc, Value *argv, int operation,
@@ -43,60 +74,62 @@ static Value _tn_binary(VM *vm, int argc, Value *argv, int operation,
     if (argc < 2)
         vm_error(vm, "tensor binary operation expects two operands.");
 
-    PiTensor *left_tensor = IS_TENSOR(argv[0]) ? AS_TENSOR(argv[0]) : NULL;
-    PiTensor *right_tensor = IS_TENSOR(argv[1]) ? AS_TENSOR(argv[1]) : NULL;
-    if ((!left_tensor && !IS_NUM(argv[0])) ||
-        (!right_tensor && !IS_NUM(argv[1])))
+    PiTensor *left = IS_TENSOR(argv[0]) ? AS_TENSOR(argv[0]) : NULL;
+    PiTensor *right = IS_TENSOR(argv[1]) ? AS_TENSOR(argv[1]) : NULL;
+    if ((!left && !IS_NUM(argv[0])) || (!right && !IS_NUM(argv[1])))
         vm_error(vm, "tensor binary operation expects numeric operands.");
-    if (left_tensor && right_tensor && !_tn_sameShape(left_tensor, right_tensor))
-        vm_error(vm, "tensor binary operands must have matching shapes.");
-    if (!left_tensor && !right_tensor)
+    if (!left && !right)
         return NEW_NUM(_tn_binaryValue(operation, AS_NUM(argv[0]), AS_NUM(argv[1])));
 
-    PiTensor *shape_tensor = left_tensor ? left_tensor : right_tensor;
-    TensorType type = boolean_result ? TN_BOOL : shape_tensor->type;
-    PiTensor *result = (PiTensor *)add_obj(
-        vm, new_tensorUninit(shape_tensor->ndim, shape_tensor->shape, type));
-    for (int i = 0; i < shape_tensor->size; i++)
+    /* NumPy style broadcasting, the same rule the operators use. */
+    int left_ndim = left ? left->ndim : 0;
+    int right_ndim = right ? right->ndim : 0;
+    int ndim = left_ndim > right_ndim ? left_ndim : right_ndim;
+    if (ndim > MAX_TENSOR_DIMS)
+        vm_error(vm, "tensor has too many dimensions.");
+
+    int shape[MAX_TENSOR_DIMS];
+    for (int axis = 0; axis < ndim; axis++)
     {
-        double a = left_tensor ? tensor_getFlat(left_tensor, i) : AS_NUM(argv[0]);
-        double b = right_tensor ? tensor_getFlat(right_tensor, i) : AS_NUM(argv[1]);
+        int li = axis - (ndim - left_ndim);
+        int ri = axis - (ndim - right_ndim);
+        int ldim = li < 0 ? 1 : left->shape[li];
+        int rdim = ri < 0 ? 1 : right->shape[ri];
+        if (ldim != rdim && ldim != 1 && rdim != 1)
+            vm_error(vm, "tensor binary operands have shapes that cannot be broadcast.");
+        shape[axis] = ldim == 1 ? rdim : ldim;
+    }
+
+    TensorType type = boolean_result ? TN_BOOL : (left ? left->type : right->type);
+    /* 4 ** 0.5 must not be truncated back to an integer tensor. */
+    if (operation == 7 && left && !right &&
+        (AS_NUM(argv[1]) < 0 || AS_NUM(argv[1]) != floor(AS_NUM(argv[1]))))
+        type = _tnu_floatType(type);
+
+    PiTensor *result = (PiTensor *)add_obj(vm, new_tensorUninit(ndim, shape, type));
+    for (int i = 0; i < result->size; i++)
+    {
+        double a = left ? tensor_getFlat(left, _tn_broadcastIndex(left, i, ndim, shape))
+                        : AS_NUM(argv[0]);
+        double b = right ? tensor_getFlat(right, _tn_broadcastIndex(right, i, ndim, shape))
+                         : AS_NUM(argv[1]);
         tensor_setFlat(result, i, _tn_binaryValue(operation, a, b));
     }
     return NEW_OBJ(result);
 }
 
-static Value _elementwise_binary(VM *vm, PiTensor *a, PiTensor *b, double (*op)(double, double))
-{
-    if (a->ndim != b->ndim)
-        vm_error(vm, "tensors must have same dimensions");
-
-    for (int i = 0; i < a->ndim; i++)
-        if (a->shape[i] != b->shape[i])
-            vm_error(vm, "tensors must have same shape");
-
-    PiTensor *result = (PiTensor *)add_obj(vm, new_tensor(a->ndim, a->shape, a->type));
-    for (int i = 0; i < a->size; i++)
-        tensor_setFlat(result, i, op(tensor_getFlat(a, i), tensor_getFlat(b, i)));
-    return NEW_OBJ(result);
-}
-
-static double _op_add(double a, double b) { return a + b; }
-static double _op_sub(double a, double b) { return a - b; }
-static double _op_div(double a, double b) { return a / b; }
-
 Value tn_add(VM *vm, int argc, Value *argv)
 {
     if (argc < 2 || !IS_TENSOR(argv[0]) || !IS_TENSOR(argv[1]))
         vm_error(vm, "tensor.add expects two tensors");
-    return _elementwise_binary(vm, AS_TENSOR(argv[0]), AS_TENSOR(argv[1]), _op_add);
+    return _tn_binary(vm, argc, argv, 9, FALSE);
 }
 
 Value tn_sub(VM *vm, int argc, Value *argv)
 {
     if (argc < 2 || !IS_TENSOR(argv[0]) || !IS_TENSOR(argv[1]))
         vm_error(vm, "tensor.sub expects two tensors");
-    return _elementwise_binary(vm, AS_TENSOR(argv[0]), AS_TENSOR(argv[1]), _op_sub);
+    return _tn_binary(vm, argc, argv, 10, FALSE);
 }
 
 Value tn_mult(VM *vm, int argc, Value *argv)
@@ -108,7 +141,7 @@ Value tn_div(VM *vm, int argc, Value *argv)
 {
     if (argc < 2 || !IS_TENSOR(argv[0]) || !IS_TENSOR(argv[1]))
         vm_error(vm, "tensor.div expects two tensors");
-    return _elementwise_binary(vm, AS_TENSOR(argv[0]), AS_TENSOR(argv[1]), _op_div);
+    return _tn_binary(vm, argc, argv, 11, FALSE);
 }
 
 Value tn_addOp(VM *vm, int argc, Value *argv)
@@ -201,58 +234,31 @@ Value tn_le(VM *vm, int argc, Value *argv) { return _tn_binary(vm, argc, argv, 4
 Value tn_gt(VM *vm, int argc, Value *argv) { return _tn_binary(vm, argc, argv, 5, TRUE); }
 Value tn_ge(VM *vm, int argc, Value *argv) { return _tn_binary(vm, argc, argv, 6, TRUE); }
 
-enum
+Value tn_mapUnary(VM *vm, PiTensor *source, double (*fn)(double), bool keep_dtype)
 {
-    TN_UN_EXP,
-    TN_UN_LOG,
-    TN_UN_SQRT,
-    TN_UN_ABS,
-    TN_UN_SIGN
-};
-
-static Value _tn_unary(VM *vm, int argc, Value *argv, int operation, const char *name)
-{
-    if (argc != 1 || !IS_TENSOR(argv[0]))
-        vm_errorf(vm, "tensor.%s expects a tensor.", name);
-    PiTensor *source = AS_TENSOR(argv[0]);
-    // exp/log/sqrt always produce floats, abs/sign keep the input dtype
-    TensorType type = (operation == TN_UN_ABS || operation == TN_UN_SIGN)
-                          ? source->type
-                          : _tnu_floatType(source->type);
+    TensorType type = keep_dtype ? source->type : _tnu_floatType(source->type);
     PiTensor *result = (PiTensor *)add_obj(
         vm, new_tensorUninit(source->ndim, source->shape, type));
     for (int i = 0; i < source->size; i++)
-    {
-        double x = tensor_getFlat(source, i);
-        double y = x;
-        switch (operation)
-        {
-        case TN_UN_EXP:
-            y = exp(x);
-            break;
-        case TN_UN_LOG:
-            y = log(x);
-            break;
-        case TN_UN_SQRT:
-            y = sqrt(x);
-            break;
-        case TN_UN_ABS:
-            y = fabs(x);
-            break;
-        case TN_UN_SIGN:
-            y = isnan(x) ? x : (x > 0.0) - (x < 0.0);
-            break;
-        }
-        tensor_setFlat(result, i, y);
-    }
+        tensor_setFlat(result, i, fn(tensor_getFlat(source, i)));
     return NEW_OBJ(result);
 }
 
-Value tn_exp(VM *vm, int argc, Value *argv) { return _tn_unary(vm, argc, argv, TN_UN_EXP, "exp"); }
-Value tn_log(VM *vm, int argc, Value *argv) { return _tn_unary(vm, argc, argv, TN_UN_LOG, "log"); }
-Value tn_sqrt(VM *vm, int argc, Value *argv) { return _tn_unary(vm, argc, argv, TN_UN_SQRT, "sqrt"); }
-Value tn_abs(VM *vm, int argc, Value *argv) { return _tn_unary(vm, argc, argv, TN_UN_ABS, "abs"); }
-Value tn_sign(VM *vm, int argc, Value *argv) { return _tn_unary(vm, argc, argv, TN_UN_SIGN, "sign"); }
+static double _tn_signValue(double x) { return isnan(x) ? x : (x > 0.0) - (x < 0.0); }
+
+static Value _tn_unary(VM *vm, int argc, Value *argv, double (*fn)(double),
+                       bool keep_dtype, const char *name)
+{
+    if (argc != 1 || !IS_TENSOR(argv[0]))
+        vm_errorf(vm, "tensor.%s expects a tensor.", name);
+    return tn_mapUnary(vm, AS_TENSOR(argv[0]), fn, keep_dtype);
+}
+
+Value tn_exp(VM *vm, int argc, Value *argv) { return _tn_unary(vm, argc, argv, exp, FALSE, "exp"); }
+Value tn_log(VM *vm, int argc, Value *argv) { return _tn_unary(vm, argc, argv, log, FALSE, "log"); }
+Value tn_sqrt(VM *vm, int argc, Value *argv) { return _tn_unary(vm, argc, argv, sqrt, FALSE, "sqrt"); }
+Value tn_abs(VM *vm, int argc, Value *argv) { return _tn_unary(vm, argc, argv, fabs, TRUE, "abs"); }
+Value tn_sign(VM *vm, int argc, Value *argv) { return _tn_unary(vm, argc, argv, _tn_signValue, TRUE, "sign"); }
 
 Value tn_apply(VM *vm, int argc, Value *argv)
 {
