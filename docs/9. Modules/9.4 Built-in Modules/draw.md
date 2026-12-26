@@ -24,6 +24,22 @@ canvas for these action methods too. Queries such as `ctx.mouse()`, `ctx.key()`,
 `ctx.size()`, `ctx.poll()`, and `ctx.wait()` return values rather than the
 canvas and therefore end a chain.
 
+## Tensor arguments
+
+Numeric drawing arguments can also be rank-0 tensors. A polygon's points can
+be a 2D tensor with one `[x, y]` pair per row, or a list of such pairs.
+
+```swift
+import tensor:t
+
+let ctx = draw.canvas(320, 240, "Tensor drawing")
+let points = t.tensor([[20, 20], [100, 20], [60, 100]])
+draw.polygon(ctx, points, 0x3366cc, true)
+draw.circle(ctx, t.sum(t.tensor([100, 20])), 120, 20, 0xff8800, true)
+draw.present(ctx)
+draw.run(ctx)
+```
+
 ## `draw.canvas(width, height, title = nil, icon = nil, show_launch = true, close_on_escape = true)`
 
 Creates a drawing canvas or window.

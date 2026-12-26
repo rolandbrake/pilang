@@ -2119,11 +2119,12 @@ OP_LOAD_GLOBAL:
         // }
 
         Value *_value = _global_slot(vm, index, name);
-        // if (_value == NULL)
-        // {
-        //     nil_value = NEW_NIL();
-        //     _value = &nil_value;
-        // }
+        if (_value == NULL)
+        {
+            vm_errorf(vm, "Undefined name '%s'.", name);
+            vm->running = FALSE;
+            return;
+        }
         PUSH(*_value);
         VM_DISPATCH_SAFE();
     }
@@ -3462,6 +3463,8 @@ OP_CALL_FUNCTION:
 
         if (num_args > 8)
             free(args);
+        if (interrupt_requested)
+            VM_DISPATCH_SLOW();
         VM_DISPATCH_SAFE();
     }
 
@@ -3527,6 +3530,8 @@ OP_CALL_FUNCTION_KW:
         if (num_args > 8)
             free(args);
         _push_stack(vm, result);
+        if (interrupt_requested)
+            VM_DISPATCH_SLOW();
         VM_DISPATCH_SAFE();
     }
 
@@ -3547,6 +3552,8 @@ OP_CALL_SPREAD:
         vm->error_pc = instr_pc;
         vm->pc = pc;
         _push_stack(vm, _call_withArgList(vm, callee, AS_LIST(arg_list_value), kw_args));
+        if (interrupt_requested)
+            VM_DISPATCH_SLOW();
         VM_DISPATCH_SAFE();
     }
 

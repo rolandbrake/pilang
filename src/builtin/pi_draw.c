@@ -328,7 +328,7 @@ static void _run_frame(VM *vm, PiContext *ctx)
         Value args[1] = {NEW_OBJ((Object *)ctx)};
         call_func(vm, AS_FUN(ctx->frame_callback), 1, args, NEW_NIL());
     }
-    if (!ctx->running || ctx->cleaned)
+    if (!ctx->running || ctx->cleaned || interrupt_requested)
         return;
 
     pt3d_RedrawContext(ctx);
@@ -339,7 +339,7 @@ static int SDLCALL _live_eventWatch(void *userdata, SDL_Event *event)
 {
     PiContext *ctx = (PiContext *)userdata;
 
-    if (!ctx || !ctx->running || ctx->cleaned || !ctx->vm || _in_frame)
+    if (!ctx || !ctx->running || ctx->cleaned || !ctx->vm || _in_frame || interrupt_requested)
         return 0;
 
     if (event->type != SDL_WINDOWEVENT)
@@ -538,7 +538,7 @@ static Value _map_get(PiMap *map, char *key)
         return NEW_NIL();
 
     // Return the found value
-    return *(Value *)item;
+    return _plain_scalar(*(Value *)item);
 }
 
 static void _parse_drawOptions(Value opts, int *color, char **font_path, int *font_size,
@@ -1025,6 +1025,7 @@ static void _pump_events(VM *vm, PiContext *ctx)
 
 Value dw_canvas(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 2);
 
     if (!IS_NUM(argv[0]) || !IS_NUM(argv[1]))
         vm_error(vm, "canvas() takes two numbers as arguments");
@@ -1168,6 +1169,7 @@ Value dw_canvas(VM *vm, int argc, Value *argv)
 
 Value dw_run(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 2);
     PiContext *ctx = _get_ctx(argv[0]);
     if (ctx == NULL)
         vm_error(vm, "run() takes a canvas as first argument");
@@ -1183,11 +1185,11 @@ Value dw_run(VM *vm, int argc, Value *argv)
     ctx->vm = vm;
     SDL_AddEventWatch(_live_eventWatch, ctx);
 
-    while (ctx->running)
+    while (ctx->running && !interrupt_requested)
     {
         Uint32 frame_start = SDL_GetTicks();
         _pump_events(vm, ctx);
-        if (!ctx->running)
+        if (!ctx->running || interrupt_requested)
             break;
 
         _in_frame = TRUE;
@@ -1195,7 +1197,7 @@ Value dw_run(VM *vm, int argc, Value *argv)
         _run_frame(vm, ctx);
         _in_frame = FALSE;
 
-        if (!ctx->running)
+        if (!ctx->running || interrupt_requested)
             break;
 
         Uint32 elapsed = SDL_GetTicks() - frame_start;
@@ -1213,6 +1215,7 @@ Value dw_run(VM *vm, int argc, Value *argv)
 
 Value dw_clear(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 2);
     PiContext *ctx = _get_ctx(argv[0]);
     if (!ctx)
         vm_error(vm, "clear() takes a canvas as first argument");
@@ -1270,6 +1273,7 @@ static void _draw_filledCircle(SDL_Renderer *r, int cx, int cy, int radius)
 
 Value dw_pixel(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 2);
     // Usage: pixel(canvas, x, y, color)
     PiContext *ctx = _get_ctx(argv[0]);
     if (!ctx)
@@ -1295,6 +1299,7 @@ Value dw_pixel(VM *vm, int argc, Value *argv)
 
 Value dw_line(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 2);
     // Usage: line(canvas, x1, y1, x2, y2, color)
     PiContext *ctx = _get_ctx(argv[0]);
     if (!ctx)
@@ -1323,6 +1328,7 @@ Value dw_line(VM *vm, int argc, Value *argv)
 
 Value dw_triangle(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 2);
     // Usage: Triangle(canvas, x1, y1, x2, y2, x3, y3, color, filled)
     PiContext *ctx = _get_ctx(argv[0]);
     if (!ctx)
@@ -1388,6 +1394,7 @@ Value dw_triangle(VM *vm, int argc, Value *argv)
 
 Value dw_rect(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 2);
     // Usage: rect(canvas, x, y, width, height, color, filled)
     PiContext *ctx = _get_ctx(argv[0]);
     if (!ctx)
@@ -1435,6 +1442,7 @@ Value dw_rect(VM *vm, int argc, Value *argv)
 
 Value dw_polygon(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 2);
     // Usage: polygon(canvas, points, color, filled)
     // points is a list of [x1, y1, x2, y2, ...] or list of [x,y] pairs
     PiContext *ctx = _get_ctx(argv[0]);
@@ -1550,6 +1558,7 @@ Value dw_polygon(VM *vm, int argc, Value *argv)
 
 Value dw_circle(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 2);
     // Usage: circle(canvas, x, y, radius, color, filled)
     PiContext *ctx = _get_ctx(argv[0]);
     if (!ctx)
@@ -1587,6 +1596,7 @@ Value dw_circle(VM *vm, int argc, Value *argv)
 
 Value dw_translate(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 2);
     PiContext *ctx = _get_ctx(argv[0]);
     if (!ctx)
         return NEW_NIL();
@@ -1598,6 +1608,7 @@ Value dw_translate(VM *vm, int argc, Value *argv)
 
 Value dw_scale(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 2);
     PiContext *ctx = _get_ctx(argv[0]);
     if (!ctx)
         return NEW_NIL();
@@ -1609,6 +1620,7 @@ Value dw_scale(VM *vm, int argc, Value *argv)
 
 Value dw_rotate(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 2);
     PiContext *ctx = _get_ctx(argv[0]);
     if (!ctx)
         return NEW_NIL();
@@ -1619,6 +1631,7 @@ Value dw_rotate(VM *vm, int argc, Value *argv)
 
 Value dw_alpha(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 2);
     PiContext *ctx = _get_ctx(argv[0]);
     if (!ctx)
         return NEW_NIL();
@@ -1715,6 +1728,7 @@ static void _align_textPosition(int text_w, int text_h, float *x, float *y, cons
 
 Value dw_text(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 2);
     // Usage: text(canvas, x, y, text, opts)
     // opts: {color, font, size, align, bold, italic}
 
@@ -1821,6 +1835,7 @@ Value dw_text(VM *vm, int argc, Value *argv)
 
 Value dw_image(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 2);
     // Usage: image(canvas, path, x, y, opts)
     // opts: {w, h, alpha, color, flip_y, angle}
 
@@ -1888,6 +1903,7 @@ Value dw_image(VM *vm, int argc, Value *argv)
 // Push current _transform state onto stack
 Value dw_push(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 2);
     // Usage: push(canvas)
 
     PiContext *ctx = _get_ctx(argv[0]);
@@ -1916,6 +1932,7 @@ Value dw_push(VM *vm, int argc, Value *argv)
 
 Value dw_pop(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 2);
     // Usage: pop(canvas)
 
     PiContext *ctx = _get_ctx(argv[0]);
@@ -1945,6 +1962,7 @@ Value dw_pop(VM *vm, int argc, Value *argv)
 
 Value dw_mouse(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 2);
     PiContext *ctx = _get_ctx(argv[0]);
     if (!ctx)
         vm_error(vm, "mouse() takes a canvas as first argument");
@@ -1974,6 +1992,7 @@ Value dw_mouse(VM *vm, int argc, Value *argv)
 
 Value dw_cursor(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 2);
     PiContext *ctx = _get_ctx(argv[0]);
     if (!ctx || argc < 2 || !IS_BOOL(argv[1]))
         vm_error(vm, "cursor() takes a canvas and a visibility boolean");
@@ -1988,6 +2007,7 @@ Value dw_cursor(VM *vm, int argc, Value *argv)
 
 Value dw_key(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 2);
     if (argc < 2 || !IS_NUM(argv[1]))
         vm_error(vm, "key() takes a canvas and a key code");
 
@@ -2009,6 +2029,7 @@ Value dw_key(VM *vm, int argc, Value *argv)
 
 Value dw_size(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 2);
     PiContext *ctx = _get_ctx(argv[0]);
     if (!ctx)
         return NEW_NIL();
@@ -2026,6 +2047,7 @@ Value dw_size(VM *vm, int argc, Value *argv)
 // Check if window is still running
 Value dw_isRunning(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 2);
     PiContext *ctx = _get_ctx(argv[0]);
     if (!ctx)
         return NEW_BOOL(FALSE);
@@ -2036,6 +2058,7 @@ Value dw_isRunning(VM *vm, int argc, Value *argv)
 // Manually present the frame
 Value dw_present(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 2);
     PiContext *ctx = _get_ctx(argv[0]);
     if (!ctx)
         vm_error(vm, "present() takes a canvas as first argument");
@@ -2047,6 +2070,7 @@ Value dw_present(VM *vm, int argc, Value *argv)
 // Add this function to pi_draw.c
 Value dw_animate(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 2);
     PiContext *ctx = _get_ctx(argv[0]);
     if (!ctx)
         vm_error(vm, "animate() takes a canvas as first argument");
@@ -2066,6 +2090,7 @@ Value dw_animate(VM *vm, int argc, Value *argv)
 // Close the window
 Value dw_close(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 2);
     PiContext *ctx = _get_ctx(argv[0]);
     if (!ctx)
         return NEW_NIL();
@@ -2077,6 +2102,7 @@ Value dw_close(VM *vm, int argc, Value *argv)
 // Register event handler
 Value dw_on(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 2);
     // Usage: on(canvas, event_type, callback)
     PiContext *ctx = _get_ctx(argv[0]);
     if (!ctx)
@@ -2116,6 +2142,7 @@ Value dw_on(VM *vm, int argc, Value *argv)
 // Remove event handler
 Value dw_off(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 2);
     // Usage: off(canvas, event_type, [callback])
     PiContext *ctx = _get_ctx(argv[0]);
     if (!ctx)
@@ -2172,6 +2199,7 @@ Value dw_off(VM *vm, int argc, Value *argv)
 // Poll for event (non-blocking)
 Value dw_poll(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 2);
     // Usage: poll(canvas) -> event or nil
     PiContext *ctx = _get_ctx(argv[0]);
     if (!ctx)
@@ -2189,14 +2217,18 @@ Value dw_poll(VM *vm, int argc, Value *argv)
 // Wait for event (blocking)
 Value dw_wait(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 2);
     // Usage: wait(canvas) -> event
     PiContext *ctx = _get_ctx(argv[0]);
     if (!ctx)
         vm_error(vm, "wait() takes a canvas as first argument");
 
-    while (ctx->running)
+    while (ctx->running && !interrupt_requested)
     {
         _pump_events(vm, ctx);
+
+        if (interrupt_requested)
+            break;
 
         PiEvent *e = _pop_event(ctx);
         if (e)
@@ -2204,6 +2236,9 @@ Value dw_wait(VM *vm, int argc, Value *argv)
 
         SDL_Delay(10);
     }
+
+    if (interrupt_requested)
+        dw_cleanupContext(ctx);
 
     return NEW_NIL();
 }

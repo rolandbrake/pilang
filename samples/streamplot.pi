@@ -1,18 +1,18 @@
 import draw
 import plot
 
-let ctx = draw.canvas(720, 520, "Stream Plot")
-let chart = plot.chart(ctx)
+ctx = draw.canvas(720, 520, "Stream Plot")
+chart = plot.chart(ctx)
 
-let xs = []
-let ys = []
-let us = []
-let vs = []
+xs = []
+ys = []
+us = []
+vs = []
 
 for y in -10..11 {
     for x in -10..11 {
-        let dx = x / 5
-        let dy = y / 5
+        let dx = x / 5,
+            dy = y / 5
 
         push(xs, x)
         push(ys, y)

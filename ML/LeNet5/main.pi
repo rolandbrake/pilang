@@ -3,6 +3,7 @@ import mnist
 import sys
 import draw
 import plot
+import tensor:t
 
 
 const TRAIN_LIMIT = 1000
@@ -68,11 +69,11 @@ fun train(model, samples, test_samples, epochs = 5, learning_rate = 0.03) {
 
         for i in range(#samples) {
             let sample = samples[i]
-            total_loss += model.train_classifierFeatures(
+            total_loss += t.item(model.train_classifierFeatures(
                 sample.features,
                 sample.label,
                 learning_rate
-            )
+            ))
         }
 
         let loss = total_loss / #samples
@@ -123,8 +124,9 @@ fun show_metric_plots(history) {
     plot.grid(acc_chart, true)
     plot.legend(acc_chart, ["train", "test"])
 
-    plot.show(loss_chart)
     plot.show(acc_chart)
+    plot.show(loss_chart)    
+
     draw.run(ctx)
 }
 

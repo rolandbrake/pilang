@@ -1,0 +1,15 @@
+import draw
+import plot
+import plot3d
+import tensor:t
+
+let ctx = draw.canvas(240, 160, "Jet colormap", nil, false)
+let grid = t.tensor([[0, 1], [2, 3]])
+let chart2d = plot.chart(ctx)
+plot.heatmap(chart2d, grid, cmap="jet", colorbar=true)
+plot.show(chart2d)
+
+let chart3d = plot3d.chart(ctx)
+plot3d.surface(chart3d, grid, cmap="jet", colorbar=true)
+plot3d.show(chart3d)
+draw.close(ctx)

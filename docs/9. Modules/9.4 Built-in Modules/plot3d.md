@@ -53,6 +53,18 @@ showing the chart.
 
 Adds a filled 3D surface from a 2D tensor. The tensor row and column indexes form
 the x/y grid and each tensor value is used as z height.
+The optional `cmap` is `viridis`, `plasma`, `inferno`, `magma`, `gray`, or `jet`.
+`colorbar=true` displays the color scale; `label` supplies its label. `mesh`
+accepts the same colormap options. Numeric keyword options accept rank-0 tensors.
+
+The series keywords are:
+
+| Series | Keywords |
+| --- | --- |
+| `surface` | `color`, `high_color`, `cmap`, `colorbar`, `label` |
+| `mesh` | `color`, `high_color`, `cmap`, `colorbar`, `label`, `width` |
+| `wireframe` | `color`, `width` |
+| `scatter` | `color`, `size`, `alpha` |
 
 
 <div align ="center">
@@ -65,6 +77,7 @@ the x/y grid and each tensor value is used as z height.
 
 ```swift
 plot3d.surface(chart, z)
+plot3d.surface(chart, z, cmap="jet", colorbar=true)
 ```
 
 ### `plot3d.mesh(chart, z, ...)`
@@ -93,7 +106,9 @@ plot3d.wireframe(chart, z)
 
 ### `plot3d.scatter(chart, x, y, z, ...)`
 
-Adds 3D points from three numeric lists.
+Adds 3D points from three numeric lists. The separate `x`, `y`, and `z`
+arguments must be lists; to use tensor data, pass the point matrix described
+below instead.
 
 
 <div align ="center">

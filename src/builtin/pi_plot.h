@@ -86,7 +86,7 @@ static inline PlotOpts _read_opts(VM *vm, const char *func, const char *allowed)
     static const char *names[OPT_COUNT] = {
         "color", "high_color", "width", "size", "alpha", "vmin", "vmax",
         "scale", "marker", "cmap", "colorbar", "bins", "levels"};
-    static const char *cmaps[] = {"viridis", "plasma", "inferno", "magma", "gray"};
+    static const char *cmaps[] = {"viridis", "plasma", "inferno", "magma", "gray", "jet"};
 
     PlotOpts o;
     o.label[0] = '\0';
@@ -116,11 +116,11 @@ static inline PlotOpts _read_opts(VM *vm, const char *func, const char *allowed)
             const char *c = _kw_string(vm, names[i]);
             if (c)
             {
-                for (int k = 0; k < 5; k++)
+                for (int k = 0; k < (int)(sizeof(cmaps) / sizeof(cmaps[0])); k++)
                     if (!strcmp(c, cmaps[k]))
                         o.v[i] = k;
                 if (isnan(o.v[i]))
-                    vm_error(vm, "cmap must be viridis, plasma, inferno, magma or gray.");
+                    vm_error(vm, "cmap must be viridis, plasma, inferno, magma, gray or jet.");
             }
         }
         else
@@ -191,18 +191,19 @@ static inline PlotOpts _opts_of(List *items)
 
 static inline void _cmap_rgb(int cmap, double t, Uint8 *R, Uint8 *G, Uint8 *B)
 {
-    static const int stops[5][5] = {
+    static const int stops[6][5] = {
         {0x440154, 0x3b528b, 0x21918c, 0x5ec962, 0xfde725}, /* viridis */
         {0x0d0887, 0x7e03a8, 0xcc4778, 0xf89540, 0xf0f921}, /* plasma  */
         {0x000004, 0x57106e, 0xbc3754, 0xf98e09, 0xfcffa4}, /* inferno */
         {0x000004, 0x51127c, 0xb73779, 0xfc8961, 0xfcfdbf}, /* magma   */
         {0x111111, 0x4d4d4d, 0x888888, 0xc3c3c3, 0xfafafa}, /* gray    */
+        {0x000080, 0x0080ff, 0x80ff80, 0xff8000, 0x800000}, /* jet     */
     };
     if (!(t > 0.0))
         t = 0.0;
     if (t > 1.0)
         t = 1.0;
-    if (cmap < 0 || cmap > 4)
+    if (cmap < 0 || cmap >= (int)(sizeof(stops) / sizeof(stops[0])))
         cmap = 0;
 
     double s = t * 4.0;

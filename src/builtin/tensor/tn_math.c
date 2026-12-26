@@ -17,34 +17,23 @@ static bool _tn_sameShape(PiTensor *a, PiTensor *b)
     return TRUE;
 }
 
+//clang-format off
 static double _tn_binaryValue(int operation, double a, double b)
 {
     switch (operation)
     {
-    case 0:
-        return fmax(a, b);
-    case 1:
-        return fmin(a, b);
-    case 2:
-        return a == b;
-    case 3:
-        return a < b;
-    case 4:
-        return a <= b;
-    case 5:
-        return a > b;
-    case 6:
-        return a >= b;
-    case 7:
-        return pow(a, b);
-    case 8:
-        return a * b;
-    case 9:
-        return a + b;
-    case 10:
-        return a - b;
-    case 11:
-        return a / b;
+        case 0:  return fmax(a, b);
+        case 1:  return fmin(a, b);
+        case 2:  return a == b;
+        case 3:  return a < b;
+        case 4:  return a <= b;
+        case 5:  return a > b;
+        case 6:  return a >= b;
+        case 7:  return pow(a, b);
+        case 8:  return a * b;
+        case 9:  return a + b;
+        case 10: return a - b;
+        case 11: return a / b;
     }
     return 0.0;
 }

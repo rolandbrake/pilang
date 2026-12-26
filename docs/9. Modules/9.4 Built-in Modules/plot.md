@@ -30,6 +30,46 @@ The original `plot.method(chart, ...)` and `draw.method(ctx, ...)` forms are
 still accepted. Chart series, labels, display options, layout, and `show()`
 return the chart; methods with a meaningful result are chain terminators.
 
+## Tensor inputs and plot options
+
+For numeric series, `line`, `scatter`, `step`, and `hist` accept 1D tensors
+as well as lists. Lists can contain rank-0 tensor values. `line`, `scatter`,
+and `step` require equally sized x and y data and report invalid numeric
+values. `bar` accepts 1D tensor values with a list of labels. `func` also
+accepts a 1D tensor of x values and a function returning a scalar tensor.
+Numeric plotting arguments and numeric keyword options can be rank-0 tensors.
+
+Image and matrix plots retain their tensor shapes: `heatmap` and `contour`
+require 2D tensors; `imshow` accepts 2D or 3D tensors. Vector-field plots
+accept four numeric coordinate/component lists or 1D tensors, or a pair of
+2D component tensors.
+
+The `cmap` keyword is supported by `imshow`, `heatmap`, and `contour`:
+choose `viridis`, `plasma`, `inferno`, `magma`, `gray`, or `jet`. `imshow`
+and `heatmap` also accept `colorbar`, `label`, `vmin`, and `vmax`.
+
+Series keyword options are:
+
+| Series | Keywords |
+| --- | --- |
+| `line`, `func`, `step`, `bar` | `color`, `width`, `alpha` |
+| `scatter` | `color`, `marker`, `size`, `alpha` |
+| `hist` | `bins`, `color`, `alpha` |
+| `imshow`, `heatmap` | `cmap`, `colorbar`, `label`, `vmin`, `vmax` |
+| `contour` | `levels`, `color`, `cmap`, `width` |
+| `quiver`, `streamplot` | `color`, `width`, `alpha`, `scale` |
+
+For the `marker` keyword, use `"o"`, `"s"`, or `"x"`.
+
+```swift
+import tensor:t
+
+let xs = t.tensor([0, 1, 2])
+plot.line(chart, xs, xs * xs, color=0x3366cc, width=2)
+let grid = t.tensor([[0, 1], [2, 3]])
+plot.heatmap(chart, grid, cmap="jet", colorbar=true)
+```
+
 ## Chart Lifecycle
 
 ### `plot.chart(ctx)`
@@ -73,7 +113,7 @@ plot.line(chart, tensor_xs, tensor_xs * tensor_xs)
 
 ### `plot.scatter(chart, x, y, color = auto, shape = "circle")`
 
-Adds a scatter series. The optional shape can be passed as the fourth argument
+Adds a scatter series from lists or 1D tensors. The optional shape can be passed as the fourth argument
 when no color is used, or as the fifth argument when a color is used.
 
 ```swift
@@ -84,7 +124,7 @@ plot.scatter(chart, [1, 2, 3], [3, 1, 4], 0xdd3344, "square")
 ### `plot.bar(chart, labels, values, color = auto)`
 
 Adds a bar chart. `labels` is normally a list of strings and `values` is a list
-of numbers.
+of numbers or a 1D tensor.
 
 ```swift
 plot.bar(chart, ["A", "B", "C"], [12, 18, 9])
@@ -92,7 +132,7 @@ plot.bar(chart, ["A", "B", "C"], [12, 18, 9])
 
 ### `plot.hist(chart, values, bins = auto, color = auto)`
 
-Adds a histogram from a list of numeric values.
+Adds a histogram from a list or 1D tensor of numeric values.
 
 ```swift
 plot.hist(chart, samples, 20)
@@ -134,6 +174,7 @@ plot.imshow(chart, img)
 ### `plot.heatmap(chart, tensor2d)`
 
 Displays a 2D tensor as a heatmap.
+The optional `cmap` is `viridis`, `plasma`, `inferno`, `magma`, `gray`, or `jet`.
 
 ```swift
 import tensor:t

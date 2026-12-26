@@ -1,0 +1,19 @@
+import draw
+import plot
+import plot3d
+import tensor:t
+
+let ctx = draw.canvas(t.sum(t.tensor([160])), 120, "tensor plotting", nil, false)
+draw.line(ctx, t.sum(t.tensor([1])), 1, 20, 20, 0x000000)
+draw.polygon(ctx, t.tensor([[10, 10], [30, 10], [20, 30]]), 0x000000, false)
+
+let chart = plot.chart(ctx)
+plot.line(chart, t.tensor([0, 1]), [t.sum(t.tensor([1])), t.sum(t.tensor([2]))])
+plot.imshow(chart, t.ones(2, 2))
+plot.show(chart)
+
+let chart3d = plot3d.chart(ctx)
+plot3d.scatter(chart3d, t.tensor([0, 1]), t.tensor([0, 1]), t.tensor([0, 1]))
+plot3d.scatter(chart3d, t.tensor([[0, 0, 0], [1, 1, 1]]))
+plot3d.show(chart3d)
+draw.close(ctx)

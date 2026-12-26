@@ -13,6 +13,7 @@
 #include "../pi_func.h"
 
 #include "pi_builtin.h"
+#include "pi_kwargs.h"
 
 static TTF_Font *_get_openFont(int size)
 {
@@ -75,6 +76,42 @@ static Value _plot_numericList(VM *vm, Value value)
     for (int i = 0; i < tensor->size; i++)
     {
         Value item = NEW_NUM(tensor_getFlat(tensor, i));
+        _list_add(items, &item);
+    }
+    return NEW_OBJ(add_obj(vm, new_list(items)));
+}
+
+static Value _plot_lineValues(VM *vm, Value value)
+{
+    if (IS_TENSOR(value) && AS_TENSOR(value)->ndim == 1)
+    {
+        PiTensor *tensor = AS_TENSOR(value);
+        for (int i = 0; i < tensor->size; i++)
+            if (!isfinite(tensor_getFlat(tensor, i)))
+            {
+                vm_error(vm, "plot data must contain finite numbers or scalar tensors");
+                return NIL_VAL;
+            }
+        return _plot_numericList(vm, value);
+    }
+    if (!IS_LIST(value))
+    {
+        vm_error(vm, "plot data must be a list or 1D tensor");
+        return NIL_VAL;
+    }
+    List *source = AS_LIST(value)->items;
+    List *items = list_create(VALUE_SIZE);
+    for (int i = 0; i < LIST_SIZE(source); i++)
+    {
+        Value item = *(Value *)_list_getAt(source, i);
+        if (IS_TENSOR(item) && AS_TENSOR(item)->ndim == 0)
+            item = NEW_NUM(tensor_getFlat(AS_TENSOR(item), 0));
+        if (!IS_NUM(item) || !isfinite(AS_NUM(item)))
+        {
+            list_free(items);
+            vm_error(vm, "plot data must contain finite numbers or scalar tensors");
+            return NIL_VAL;
+        }
         _list_add(items, &item);
     }
     return NEW_OBJ(add_obj(vm, new_list(items)));
@@ -602,6 +639,7 @@ static void _draw_filledBorderedCircle(SDL_Renderer *r,
 
 Value pt_chart(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 1);
     if (argc < 1 || !IS_CONTEXT(argv[0]))
         return NIL_VAL;
     PiContext *ctx = AS_CONTEXT(argv[0]);
@@ -623,6 +661,7 @@ Value pt_chart(VM *vm, int argc, Value *argv)
 
 Value pt_func(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 1);
     if (argc < 1 || !IS_CHART(argv[0]))
     {
         vm_error(vm, "func() takes a chart as first argument");
@@ -654,6 +693,7 @@ Value pt_func(VM *vm, int argc, Value *argv)
         Value args[1] = {NEW_NUM(x)};
         Value result = call_func(vm, AS_FUN(argv[2]), 1, args, NEW_NIL());
 
+        result = _plain_scalar(result);
         if (IS_NUM(result))
         {
             _list_add(y_list, &result);
@@ -684,18 +724,23 @@ Value pt_func(VM *vm, int argc, Value *argv)
 
 Value pt_scatter(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 1);
     if (argc < 1 || !IS_CHART(argv[0]))
     {
         vm_error(vm, "scatter() takes a chart as first argument");
         return NIL_VAL;
     }
-    if (argc < 3 || !IS_LIST(argv[1]) || !IS_LIST(argv[2]))
-        return NIL_VAL;
+    if (argc < 3)
+        vm_error(vm, "scatter() requires x and y data");
+    Value xs = _plot_lineValues(vm, argv[1]);
+    Value ys = _plot_lineValues(vm, argv[2]);
+    if (LIST_SIZE(AS_LIST(xs)->items) != LIST_SIZE(AS_LIST(ys)->items))
+        vm_error(vm, "scatter() x and y data must have the same length");
     PiChart *chart = AS_CHART(argv[0]);
     PlotOpts o = _read_opts(vm, "scatter", " color marker size alpha ");
     List *tail = list_create(VALUE_SIZE);
-    _list_add(tail, &argv[1]);
-    _list_add(tail, &argv[2]);
+    _list_add(tail, &xs);
+    _list_add(tail, &ys);
     if (argc > 3)
     {
         if (IS_NUM(argv[3]))
@@ -720,6 +765,7 @@ Value pt_scatter(VM *vm, int argc, Value *argv)
 
 Value pt_line(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 1);
     if (argc < 1 || !IS_CHART(argv[0]))
     {
         vm_error(vm, "line() takes a chart as first argument");
@@ -731,11 +777,17 @@ Value pt_line(VM *vm, int argc, Value *argv)
         return pt_func(vm, argc, argv);
 
     if (argc < 3)
+    {
+        vm_error(vm, "line() requires x and y data");
         return NIL_VAL;
-    Value x_values = _plot_numericList(vm, argv[1]);
-    Value y_values = _plot_numericList(vm, argv[2]);
-    if (IS_NIL(x_values) || IS_NIL(y_values))
+    }
+    Value x_values = _plot_lineValues(vm, argv[1]);
+    Value y_values = _plot_lineValues(vm, argv[2]);
+    if (LIST_SIZE(AS_LIST(x_values)->items) != LIST_SIZE(AS_LIST(y_values)->items))
+    {
+        vm_error(vm, "line() x and y data must have the same length");
         return NIL_VAL;
+    }
     PiChart *chart = AS_CHART(argv[0]);
     PlotOpts o = _read_opts(vm, "line", " color width alpha ");
     List *tail = list_create(VALUE_SIZE);
@@ -752,6 +804,7 @@ Value pt_line(VM *vm, int argc, Value *argv)
 
 Value pt_bar(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 1);
     if (argc < 1 || !IS_CHART(argv[0]))
     {
         vm_error(vm, "bar() takes a chart as first argument");
@@ -775,17 +828,19 @@ Value pt_bar(VM *vm, int argc, Value *argv)
 
 Value pt_hist(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 1);
     if (argc < 1 || !IS_CHART(argv[0]))
     {
         vm_error(vm, "hist() takes a chart as first argument");
         return NIL_VAL;
     }
-    if (argc < 2 || !IS_LIST(argv[1]))
-        return NIL_VAL;
+    if (argc < 2)
+        vm_error(vm, "hist() requires data");
+    Value values = _plot_lineValues(vm, argv[1]);
     PiChart *chart = AS_CHART(argv[0]);
     PlotOpts o = _read_opts(vm, "hist", " bins color alpha ");
     List *tail = list_create(VALUE_SIZE);
-    _list_add(tail, &argv[1]);
+    _list_add(tail, &values);
     if (argc > 2 && IS_NUM(argv[2]))
     {
         Value vb = argv[2];
@@ -802,18 +857,23 @@ Value pt_hist(VM *vm, int argc, Value *argv)
 
 Value pt_step(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 1);
     if (argc < 1 || !IS_CHART(argv[0]))
     {
         vm_error(vm, "step() takes a chart as first argument");
         return NIL_VAL;
     }
-    if (argc < 3 || !IS_LIST(argv[1]) || !IS_LIST(argv[2]))
-        return NIL_VAL;
+    if (argc < 3)
+        vm_error(vm, "step() requires x and y data");
+    Value xs = _plot_lineValues(vm, argv[1]);
+    Value ys = _plot_lineValues(vm, argv[2]);
+    if (LIST_SIZE(AS_LIST(xs)->items) != LIST_SIZE(AS_LIST(ys)->items))
+        vm_error(vm, "step() x and y data must have the same length");
     PiChart *chart = AS_CHART(argv[0]);
     PlotOpts o = _read_opts(vm, "step", " color width alpha ");
     List *tail = list_create(VALUE_SIZE);
-    _list_add(tail, &argv[1]);
-    _list_add(tail, &argv[2]);
+    _list_add(tail, &xs);
+    _list_add(tail, &ys);
     if (argc > 3 && IS_NUM(argv[3]))
     {
         Value vcolor = argv[3];
@@ -825,6 +885,7 @@ Value pt_step(VM *vm, int argc, Value *argv)
 
 Value pt_imshow(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 1);
     if (argc < 1 || !IS_CHART(argv[0]))
     {
         vm_error(vm, "imshow() takes a chart as first argument");
@@ -862,6 +923,7 @@ Value pt_imshow(VM *vm, int argc, Value *argv)
 
 Value pt_heatmap(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 1);
     if (argc < 1 || !IS_CHART(argv[0]))
     {
         vm_error(vm, "heatmap() takes a chart as first argument");
@@ -882,6 +944,7 @@ Value pt_heatmap(VM *vm, int argc, Value *argv)
 
 Value pt_contour(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 1);
     if (argc < 1 || !IS_CHART(argv[0]))
     {
         vm_error(vm, "contour() takes a chart as first argument");
@@ -912,6 +975,7 @@ Value pt_contour(VM *vm, int argc, Value *argv)
 
 Value pt_quiver(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 1);
     if (argc < 1 || !IS_CHART(argv[0]))
     {
         vm_error(vm, "quiver() takes a chart as first argument");
@@ -942,6 +1006,7 @@ Value pt_quiver(VM *vm, int argc, Value *argv)
 
 Value pt_streamplot(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 1);
     if (argc < 1 || !IS_CHART(argv[0]))
     {
         vm_error(vm, "streamplot() takes a chart as first argument");
@@ -971,6 +1036,7 @@ Value pt_streamplot(VM *vm, int argc, Value *argv)
 
 Value pt_title(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 1);
     if (argc < 1 || !IS_CHART(argv[0]))
     {
         vm_error(vm, "title() takes a chart as first argument");
@@ -988,6 +1054,7 @@ Value pt_title(VM *vm, int argc, Value *argv)
 
 Value pt_xlabel(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 1);
     if (argc < 1 || !IS_CHART(argv[0]))
     {
         vm_error(vm, "xlabel() takes a chart as first argument");
@@ -1005,6 +1072,7 @@ Value pt_xlabel(VM *vm, int argc, Value *argv)
 
 Value pt_ylabel(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 1);
     if (argc < 1 || !IS_CHART(argv[0]))
     {
         vm_error(vm, "ylabel() takes a chart as first argument");
@@ -1022,6 +1090,7 @@ Value pt_ylabel(VM *vm, int argc, Value *argv)
 
 Value pt_grid(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 1);
     if (argc < 1 || !IS_CHART(argv[0]))
     {
         vm_error(vm, "grid() takes a chart as first argument");
@@ -1039,6 +1108,7 @@ Value pt_grid(VM *vm, int argc, Value *argv)
 
 Value pt_axes(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 1);
     if (argc < 1 || !IS_CHART(argv[0]))
     {
         vm_error(vm, "axes() takes a chart as first argument");
@@ -1056,6 +1126,7 @@ Value pt_axes(VM *vm, int argc, Value *argv)
 
 Value pt_tick(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 1);
     if (argc < 1 || !IS_CHART(argv[0]))
     {
         vm_error(vm, "tick() takes a chart as first argument");
@@ -1073,6 +1144,7 @@ Value pt_tick(VM *vm, int argc, Value *argv)
 
 Value pt_legend(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 1);
     if (argc < 1 || !IS_CHART(argv[0]))
     {
         vm_error(vm, "legend() takes a chart as first argument");
@@ -1141,6 +1213,7 @@ static int _chart_HasSubplot(PiChart *chart)
 
 Value pt_subplot(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 1);
     if (argc < 1 || !IS_CHART(argv[0]))
     {
         vm_error(vm, "subplot() takes a chart as first argument");
@@ -2442,6 +2515,7 @@ static void _draw_VectorField(DrawContext *dc, List *items, int stream_mode,
 
 Value pt_show(VM *vm, int argc, Value *argv)
 {
+    _plain_args(vm, argc, argv, 1);
     if (argc < 1 || !IS_CHART(argv[0]))
     {
         vm_error(vm, "show() takes a chart as first argument");
