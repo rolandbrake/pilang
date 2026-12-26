@@ -23,7 +23,7 @@ z = exp((x * x + y * y) * -0.5) + 1
 
 crt = plot3d.chart(ctx)
 
-crt.mesh(z, color=WHITE,high_color=WHITE,width=2, colorbar =true)
+crt.mesh(z, color=WHITE,high_color=WHITE,width=2)
    .title("Gaussian Dome")
    .xlabel("X")
    .ylabel("Y")

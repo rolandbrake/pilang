@@ -27,3 +27,13 @@ assert(b == 7, "tuple destructuring should unpack a tuple return value")
 
 (single,) = (9,)
 assert(single == 9, "tuple destructuring should support one-element tuples")
+
+first, second, third = 1, 2, 3
+assert(first == 1 && second == 2 && third == 3,
+       "comma destructuring should unpack comma-separated values")
+
+x, y = [10, 20]
+assert(x == 10 && y == 20, "comma destructuring should unpack a list")
+
+first, second = second, first
+assert(first == 2 && second == 1, "comma destructuring should evaluate swaps before assigning targets")

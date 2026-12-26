@@ -24,7 +24,9 @@ static void _statement(Parser *parser);
 static void _expr_state(Parser *parser);
 static void _destructure_ListAssignStatement(Parser *parser);
 static void _destructure_tupleAssignStatement(Parser *parser);
+static void _destructure_commaAssignStatement(Parser *parser);
 static bool _is_tupleDestructureAssign(Parser *parser);
+static bool _is_commaDestructureAssign(Parser *parser);
 static void _block(Parser *parser);
 static void _if_stmt(Parser *parser);
 static void _switch_stmt(Parser *parser);
@@ -987,6 +989,31 @@ static bool _is_tupleDestructureAssign(Parser *parser)
     return _is_assign;
 }
 
+static bool _is_commaDestructureAssign(Parser *parser)
+{
+    if (!_check(parser, TK_ID))
+        return FALSE;
+
+    int current = parser->current;
+    _next(parser);
+
+    bool has_comma = FALSE;
+    while (_match(parser, TK_COMMA))
+    {
+        has_comma = TRUE;
+        if (!_check(parser, TK_ID))
+        {
+            parser->current = current;
+            return FALSE;
+        }
+        _next(parser);
+    }
+
+    bool is_assign = has_comma && _check(parser, TK_ASSIGN);
+    parser->current = current;
+    return is_assign;
+}
+
 static bool _check_n(Parser *parser, int t_count, ...)
 {
     if (_is_atEnd(parser))
@@ -1944,6 +1971,8 @@ static void _statement(Parser *parser)
         _destructure_ListAssignStatement(parser);
     else if (_is_tupleDestructureAssign(parser))
         _destructure_tupleAssignStatement(parser);
+    else if (_is_commaDestructureAssign(parser))
+        _destructure_commaAssignStatement(parser);
     else if (_match(parser, TK_LBRACE))
     {
         // Look ahead to check if it's an object literal (key: value format)
@@ -2032,6 +2061,46 @@ static void _destructure_tupleAssignStatement(Parser *parser)
     _consume(parser, TK_RPAREN, "Expect ')' after tuple destructuring targets.");
     _consume(parser, TK_ASSIGN, "Expect '=' after tuple destructuring targets.");
     _expr(parser);
+
+    int size = LIST_SIZE(targets);
+    for (int i = 0; i < size; i++)
+    {
+        char *name = *(char **)_list_getAt(targets, i);
+        int index = store_const(parser->comp, NEW_NUM(i));
+
+        emit(parser->comp, OP_DUP_TOP);
+        emit_16u(parser->comp, OP_LOAD_CONST, name, index);
+        emit(parser->comp, OP_GET_ITEM);
+        store_variable(parser->comp, name);
+    }
+
+    emit(parser->comp, OP_POP);
+
+    if (need_delimiter(parser))
+        p_error("Expected delemiter between statements.", _peek(parser).line, _peek(parser).column);
+}
+
+static void _destructure_commaAssignStatement(Parser *parser)
+{
+    List *targets = list_create(sizeof(char *));
+    do
+    {
+        Token name_tok = _consume(parser, TK_ID, "Expect identifier in destructuring assignment.");
+        char *name = token_value(name_tok);
+        _list_add(targets, &name);
+    } while (_match(parser, TK_COMMA));
+
+    _consume(parser, TK_ASSIGN, "Expect '=' after destructuring targets.");
+
+    int value_count = 0;
+    do
+    {
+        _expr(parser);
+        value_count++;
+    } while (_match(parser, TK_COMMA));
+
+    if (value_count > 1)
+        emit_16u(parser->comp, OP_PUSH_TUPLE, "", value_count);
 
     int size = LIST_SIZE(targets);
     for (int i = 0; i < size; i++)
