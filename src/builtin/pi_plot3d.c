@@ -45,6 +45,17 @@ static const int PLOT3D_GRID = 0xe2e2e2;
 static const int PLOT3D_TEXT = 0x111111;
 static const double PLOT3D_DATA_INSET = 0.86;
 
+/* SDL can build one vertex per pixel of a line, even off screen, and never
+   shrinks that buffer. So lines are clipped before SDL sees them. */
+static void _clipped_line(SDL_Renderer *r, int x0, int y0, int x1, int y1)
+{
+    SDL_Rect view;
+    SDL_RenderGetViewport(r, &view);
+    SDL_Rect area = {-2, -2, view.w + 4, view.h + 4};
+    if (SDL_IntersectRectAndLine(&area, &x0, &y0, &x1, &y1))
+        SDL_RenderDrawLine(r, x0, y0, x1, y1);
+}
+
 static void _set_drawColor(SDL_Renderer *r, int rgb, Uint8 a)
 {
     SDL_SetRenderDrawColor(r,
@@ -178,7 +189,7 @@ static void _draw_ThickLine(SDL_Renderer *r, int x0, int y0, int x1, int y1, int
 {
     if (thickness <= 1)
     {
-        SDL_RenderDrawLine(r, x0, y0, x1, y1);
+        _clipped_line(r, x0, y0, x1, y1);
         return;
     }
 
@@ -466,6 +477,11 @@ static int _chart3d_HasSubplot(PiChart3D *chart)
     return chart && (chart->subplot_rows > 1 || chart->subplot_cols > 1);
 }
 
+void pt3d_HandleScroll(PiContext *ctx, int x, int y, double steps)
+{
+    pi_view_Scroll(ctx, x, y, steps);
+}
+
 Value pt3d_subplot(VM *vm, int argc, Value *argv)
 {
     if (argc < 1 || !IS_CHART3D(argv[0]))
@@ -639,6 +655,48 @@ static Point2D _project_PlotData(Projector3D *p, SurfaceData *data, double x, do
     return _project_vec(p, v);
 }
 
+/* Data point under the mouse (viewport coordinates): nearest one, front first. */
+static struct
+{
+    int mx, my, found;
+    double depth, x, y, z;
+} pick;
+
+static void _pick_point(Point2D p, double x, double y, double z)
+{
+    double dx = p.x - pick.mx, dy = p.y - pick.my;
+    if (dx * dx + dy * dy > 100.0 || (pick.found && p.depth <= pick.depth))
+        return;
+    pick.found = 1;
+    pick.depth = p.depth;
+    pick.x = x;
+    pick.y = y;
+    pick.z = z;
+}
+
+/* If the mouse is inside this triangle, interpolates the data point under it.
+   Each q is {x, y, z}. */
+static void _pick_triangle(Point2D a, Point2D b, Point2D c,
+                           const double *qa, const double *qb, const double *qc)
+{
+    double area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    if (fabs(area) < 1e-9)
+        return;
+    double wb = ((pick.mx - a.x) * (c.y - a.y) - (pick.my - a.y) * (c.x - a.x)) / area;
+    double wc = ((b.x - a.x) * (pick.my - a.y) - (b.y - a.y) * (pick.mx - a.x)) / area;
+    double wa = 1.0 - wb - wc;
+    if (wa < -1e-9 || wb < -1e-9 || wc < -1e-9)
+        return;
+    double depth = wa * a.depth + wb * b.depth + wc * c.depth;
+    if (pick.found && depth <= pick.depth)
+        return;
+    pick.found = 1;
+    pick.depth = depth;
+    pick.x = wa * qa[0] + wb * qb[0] + wc * qc[0];
+    pick.y = wa * qa[1] + wb * qb[1] + wc * qc[1];
+    pick.z = wa * qa[2] + wb * qb[2] + wc * qc[2];
+}
+
 static Projector3D _make_projector(PiChart3D *chart, SDL_Rect plot)
 {
     Projector3D p;
@@ -666,7 +724,7 @@ static Projector3D _make_projector(PiChart3D *chart, SDL_Rect plot)
     p.cx = plot.x + plot.w / 2;
     /* True visual center. Keep enough bottom margin for Y/X ticks and labels. */
     p.cy = plot.y + (int)(plot.h * 0.50);
-    p.scale = fmin(plot.w * 0.30, plot.h * 0.35);
+    p.scale = fmin(plot.w * 0.30, plot.h * 0.35) * chart->zoom;
 
     p.sx = 1.0;
     p.sy = 1.0;
@@ -685,57 +743,13 @@ typedef struct
 
 static void _fill_triangle(SDL_Renderer *r, int x0, int y0, int x1, int y1, int x2, int y2)
 {
-    if (y1 < y0)
-    {
-        int tx = x0, ty = y0;
-        x0 = x1;
-        y0 = y1;
-        x1 = tx;
-        y1 = ty;
-    }
-    if (y2 < y0)
-    {
-        int tx = x0, ty = y0;
-        x0 = x2;
-        y0 = y2;
-        x2 = tx;
-        y2 = ty;
-    }
-    if (y2 < y1)
-    {
-        int tx = x1, ty = y1;
-        x1 = x2;
-        y1 = y2;
-        x2 = tx;
-        y2 = ty;
-    }
-
-    if (y0 == y2)
-        return;
-
-    for (int y = y0; y <= y2; y++)
-    {
-        double a = (double)(y - y0) / (double)(y2 - y0);
-        double xb = x0 + (x2 - x0) * a;
-        double xs;
-
-        if (y < y1)
-            xs = y1 == y0 ? x1 : x0 + (x1 - x0) * ((double)(y - y0) / (double)(y1 - y0));
-        else
-            xs = y2 == y1 ? x1 : x1 + (x2 - x1) * ((double)(y - y1) / (double)(y2 - y1));
-
-        int xa = (int)lrint(xs);
-        int xb_i = (int)lrint(xb);
-
-        if (xa > xb_i)
-        {
-            int t = xa;
-            xa = xb_i;
-            xb_i = t;
-        }
-
-        SDL_RenderDrawLine(r, xa, y, xb_i, y);
-    }
+    SDL_Color c;
+    SDL_GetRenderDrawColor(r, &c.r, &c.g, &c.b, &c.a);
+    SDL_Vertex v[3] = {
+        {{(float)x0, (float)y0}, c, {0, 0}},
+        {{(float)x1, (float)y1}, c, {0, 0}},
+        {{(float)x2, (float)y2}, c, {0, 0}}};
+    SDL_RenderGeometry(r, NULL, v, 3, NULL, 0);
 }
 
 static double _edge_value(Point2D a, Point2D b, double x, double y)
@@ -743,7 +757,7 @@ static double _edge_value(Point2D a, Point2D b, double x, double y)
     return (x - a.x) * (b.y - a.y) - (y - a.y) * (b.x - a.x);
 }
 
-static void _draw_DepthTriangle(SDL_Renderer *r, double *zbuf, int W, int H,
+static void _draw_DepthTriangle(Uint32 *pix, double *zbuf, int W, int H,
                                 Point2D a, Point2D b, Point2D c, int color)
 {
     double area = _edge_value(a, b, c.x, c.y);
@@ -765,7 +779,7 @@ static void _draw_DepthTriangle(SDL_Renderer *r, double *zbuf, int W, int H,
         max_y = H - 1;
 
     double inv_area = 1.0 / area;
-    _set_drawColor(r, color, 255);
+    Uint32 argb = 0xFF000000u | ((Uint32)color & 0xFFFFFFu);
 
     for (int y = min_y; y <= max_y; y++)
     {
@@ -786,15 +800,15 @@ static void _draw_DepthTriangle(SDL_Renderer *r, double *zbuf, int W, int H,
                 continue;
 
             zbuf[zi] = depth;
-            SDL_RenderDrawPoint(r, x, y);
+            pix[zi] = argb;
         }
     }
 }
 
-static void _draw_DepthFace(SDL_Renderer *r, double *zbuf, int W, int H, Face3D *f)
+static void _draw_DepthFace(Uint32 *pix, double *zbuf, int W, int H, Face3D *f)
 {
-    _draw_DepthTriangle(r, zbuf, W, H, f->p[0], f->p[1], f->p[2], f->color);
-    _draw_DepthTriangle(r, zbuf, W, H, f->p[0], f->p[2], f->p[3], f->color);
+    _draw_DepthTriangle(pix, zbuf, W, H, f->p[0], f->p[1], f->p[2], f->color);
+    _draw_DepthTriangle(pix, zbuf, W, H, f->p[0], f->p[2], f->p[3], f->color);
 }
 
 static void _draw_AxisLine(SDL_Renderer *r, Point2D a, Point2D b, int color, int thickness)
@@ -879,10 +893,10 @@ static void _draw_AxisGrid(SDL_Renderer *r, PiChart3D *chart,
         Point2D xy_y0 = _project_data(proj, data, data->xmin, y, data->zmin);
         Point2D xy_y1 = _project_data(proj, data, data->xmax, y, data->zmin);
 
-        SDL_RenderDrawLine(r, (int)lrint(xy_x0.x), (int)lrint(xy_x0.y),
-                           (int)lrint(xy_x1.x), (int)lrint(xy_x1.y));
-        SDL_RenderDrawLine(r, (int)lrint(xy_y0.x), (int)lrint(xy_y0.y),
-                           (int)lrint(xy_y1.x), (int)lrint(xy_y1.y));
+        _clipped_line(r, (int)lrint(xy_x0.x), (int)lrint(xy_x0.y),
+                      (int)lrint(xy_x1.x), (int)lrint(xy_x1.y));
+        _clipped_line(r, (int)lrint(xy_y0.x), (int)lrint(xy_y0.y),
+                      (int)lrint(xy_y1.x), (int)lrint(xy_y1.y));
 
         /* XZ side grid, at y = 0. */
         Point2D xz_x0 = _project_data(proj, data, x, data->ymin, data->zmin);
@@ -890,10 +904,10 @@ static void _draw_AxisGrid(SDL_Renderer *r, PiChart3D *chart,
         Point2D xz_z0 = _project_data(proj, data, data->xmin, data->ymin, z);
         Point2D xz_z1 = _project_data(proj, data, data->xmax, data->ymin, z);
 
-        SDL_RenderDrawLine(r, (int)lrint(xz_x0.x), (int)lrint(xz_x0.y),
-                           (int)lrint(xz_x1.x), (int)lrint(xz_x1.y));
-        SDL_RenderDrawLine(r, (int)lrint(xz_z0.x), (int)lrint(xz_z0.y),
-                           (int)lrint(xz_z1.x), (int)lrint(xz_z1.y));
+        _clipped_line(r, (int)lrint(xz_x0.x), (int)lrint(xz_x0.y),
+                      (int)lrint(xz_x1.x), (int)lrint(xz_x1.y));
+        _clipped_line(r, (int)lrint(xz_z0.x), (int)lrint(xz_z0.y),
+                      (int)lrint(xz_z1.x), (int)lrint(xz_z1.y));
 
         /* YZ side grid, at x = cols - 1. Shared by Y and Z axes, with Y to
            the right of Z. */
@@ -902,10 +916,10 @@ static void _draw_AxisGrid(SDL_Renderer *r, PiChart3D *chart,
         Point2D yz_z0 = _project_data(proj, data, data->xmax, data->ymin, z);
         Point2D yz_z1 = _project_data(proj, data, data->xmax, data->ymax, z);
 
-        SDL_RenderDrawLine(r, (int)lrint(yz_y0.x), (int)lrint(yz_y0.y),
-                           (int)lrint(yz_y1.x), (int)lrint(yz_y1.y));
-        SDL_RenderDrawLine(r, (int)lrint(yz_z0.x), (int)lrint(yz_z0.y),
-                           (int)lrint(yz_z1.x), (int)lrint(yz_z1.y));
+        _clipped_line(r, (int)lrint(yz_y0.x), (int)lrint(yz_y0.y),
+                      (int)lrint(yz_y1.x), (int)lrint(yz_y1.y));
+        _clipped_line(r, (int)lrint(yz_z0.x), (int)lrint(yz_z0.y),
+                      (int)lrint(yz_z1.x), (int)lrint(yz_z1.y));
     }
 
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
@@ -930,11 +944,11 @@ static void _draw_AxisTickLabel(SDL_Renderer *r, TTF_Font *font,
         area instead of drifting back toward the data.
     */
     _set_drawColor(r, color, 255);
-    SDL_RenderDrawLine(r,
-                       (int)lrint(p.x - nx * 4.0),
-                       (int)lrint(p.y - ny * 4.0),
-                       (int)lrint(p.x + nx * 4.0),
-                       (int)lrint(p.y + ny * 4.0));
+    _clipped_line(r,
+                  (int)lrint(p.x - nx * 4.0),
+                  (int)lrint(p.y - ny * 4.0),
+                  (int)lrint(p.x + nx * 4.0),
+                  (int)lrint(p.y + ny * 4.0));
 
     if (font && text)
     {
@@ -1219,7 +1233,7 @@ static void _draw_FilledCircle(SDL_Renderer *r, int cx, int cy, int radius, int 
     for (int dy = -radius; dy <= radius; dy++)
     {
         int dx = (int)floor(sqrt((double)(radius * radius - dy * dy)));
-        SDL_RenderDrawLine(r, cx - dx, cy + dy, cx + dx, cy + dy);
+        _clipped_line(r, cx - dx, cy + dy, cx + dx, cy + dy);
     }
 
     _set_drawColor(r, border, 180);
@@ -1480,6 +1494,7 @@ static void _draw_AllScatter3d(SDL_Renderer *r, TTF_Font *font,
             points[count].y = y;
             points[count].z = z;
             points[count].p = _project_PlotData(proj, &data, x, y, z);
+            _pick_point(points[count].p, x, y, z);
             points[count].color = color;
             points[count].radius = radius;
             points[count].alpha = alpha;
@@ -1517,9 +1532,10 @@ static void _draw_surface(SDL_Renderer *r, PiChart3D *chart, Projector3D *proj,
     if (face_count <= 0)
         return;
 
-    int W = 0;
-    int H = 0;
-    if (SDL_GetRendererOutputSize(r, &W, &H) != 0 || W <= 0 || H <= 0)
+    SDL_Rect view;
+    SDL_RenderGetViewport(r, &view);
+    int W = view.w, H = view.h;
+    if (W <= 0 || H <= 0)
         return;
 
     size_t pixels = (size_t)W * (size_t)H;
@@ -1536,6 +1552,18 @@ static void _draw_surface(SDL_Renderer *r, PiChart3D *chart, Projector3D *proj,
     }
 
     double *zbuf = chart->depth_buffer;
+
+    static Uint32 *pix = NULL;
+    static size_t pix_capacity = 0;
+    if (pix_capacity < pixels)
+    {
+        Uint32 *buffer = realloc(pix, sizeof(Uint32) * pixels);
+        if (!buffer)
+            return;
+        pix = buffer;
+        pix_capacity = pixels;
+    }
+    memset(pix, 0, sizeof(Uint32) * pixels);
 
     for (size_t i = 0; i < pixels; i++)
         zbuf[i] = -DBL_MAX;
@@ -1563,9 +1591,20 @@ static void _draw_surface(SDL_Renderer *r, PiChart3D *chart, Projector3D *proj,
             double t = (f.zavg - data->zmin) / (data->zmax - data->zmin);
             f.color = _heatmap_StyleColor(style, t);
 
-            _draw_DepthFace(r, zbuf, W, H, &f);
+            _draw_DepthFace(pix, zbuf, W, H, &f);
         }
     }
+
+    /* One upload and one copy instead of one draw call per pixel. */
+    SDL_Texture *texture = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888,
+                                             SDL_TEXTUREACCESS_STATIC, W, H);
+    if (!texture)
+        return;
+    SDL_UpdateTexture(texture, NULL, pix, W * (int)sizeof(Uint32));
+    SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+    SDL_Rect dst = {0, 0, W, H};
+    SDL_RenderCopy(r, texture, NULL, &dst);
+    SDL_DestroyTexture(texture);
 }
 
 static void _draw_WireGrid(SDL_Renderer *r, Projector3D *proj, SurfaceData *data,
@@ -1658,6 +1697,24 @@ static void _draw_SurfaceLike(SDL_Renderer *r, TTF_Font *font,
 
     Plot3DSeriesStyle style = _series_style(items, 0x2e86ab);
 
+    for (int row = 0; row < TENSOR_ROWS(M) - 1; row++)
+        for (int col = 0; col < TENSOR_COLS(M) - 1; col++)
+        {
+            double q[4][3] = {
+                {col, row, _tensor_at(M, row, col)},
+                {col + 1, row, _tensor_at(M, row, col + 1)},
+                {col + 1, row + 1, _tensor_at(M, row + 1, col + 1)},
+                {col, row + 1, _tensor_at(M, row + 1, col)}};
+            if (!isfinite(q[0][2]) || !isfinite(q[1][2]) || !isfinite(q[2][2]) || !isfinite(q[3][2]))
+                continue;
+
+            Point2D p[4];
+            for (int k = 0; k < 4; k++)
+                p[k] = _project_PlotData(proj, &data, q[k][0], q[k][1], q[k][2]);
+            _pick_triangle(p[0], p[1], p[2], q[0], q[1], q[2]);
+            _pick_triangle(p[0], p[2], p[3], q[0], q[2], q[3]);
+        }
+
     _draw_AxisGrid(r, chart, proj, &data);
 
     /*
@@ -1693,10 +1750,8 @@ static void _draw_SurfaceLike(SDL_Renderer *r, TTF_Font *font,
     so plot3d.show() does not consume SDL events that the rest of the engine/editor
     may still need to process.
 
-    Important:
-    - plot3d.show(chart) must be called every frame from the draw/update loop.
-    - A one-time call will draw the chart once, but there will be no continuous
-      mouse-driven redraw.
+    draw.run() redraws shown charts so interaction also works after a single
+    plot3d.show(chart) call.
 */
 static void _plot3d_HandleMouse(PiChart3D *chart, SDL_Rect viewport)
 {
@@ -1714,6 +1769,9 @@ static void _plot3d_HandleMouse(PiChart3D *chart, SDL_Rect viewport)
     int left_down = (buttons & SDL_BUTTON(SDL_BUTTON_LEFT)) != 0;
     int inside = x >= viewport.x && x < viewport.x + viewport.w &&
                  y >= viewport.y && y < viewport.y + viewport.h;
+
+    if (SDL_GetModState() & KMOD_CTRL)
+        left_down = 0; /* Ctrl+drag pans instead */
 
     if (left_down && inside && (!dragging || active_chart != chart))
     {
@@ -1784,7 +1842,22 @@ static void _plot3d_render(PiChart3D *chart, int present)
                        &viewport))
         return;
 
+    PiView *view = pi_view_Cell(ctx, chart->subplot_rows, chart->subplot_cols, chart->subplot_index);
+    if (view->has_home == 2)
+    {
+        chart->azimuth = view->home_az;
+        chart->elevation = view->home_el;
+        view->has_home = 0;
+    }
+    if (!view->has_home)
+    {
+        view->home_az = chart->azimuth;
+        view->home_el = chart->elevation;
+    }
+    double az = chart->azimuth, el = chart->elevation;
     _plot3d_HandleMouse(chart, viewport);
+    if (az != chart->azimuth || el != chart->elevation)
+        view->has_home = 1;
 
     int is_subplot = _chart3d_HasSubplot(chart);
     if (is_subplot && chart->subplot_index == 1)
@@ -1797,12 +1870,12 @@ static void _plot3d_render(PiChart3D *chart, int present)
     SDL_RenderSetViewport(r, &viewport);
 
     int W = viewport.w;
-    int H = viewport.h;
+    int H = viewport.h - PLOT_STATUS_H;
 
     _set_drawColor(r, _plot_styleInt(ctx, "background", 0xffffff), 255);
     if (is_subplot)
     {
-        SDL_Rect clear_rect = {0, 0, W, H};
+        SDL_Rect clear_rect = {0, 0, W, viewport.h};
         SDL_RenderFillRect(r, &clear_rect);
     }
     else
@@ -1836,6 +1909,15 @@ static void _plot3d_render(PiChart3D *chart, int present)
     }
 
     Projector3D projector = _make_projector(chart, plot);
+    view->cell = viewport;
+    view->plot = (SDL_Rect){viewport.x + plot.x, viewport.y + plot.y, plot.w, plot.h};
+    projector.scale *= view->zoom;
+    projector.cx += (int)lrint(view->pan_x);
+    projector.cy += (int)lrint(view->pan_y);
+    SDL_GetMouseState(&pick.mx, &pick.my);
+    pick.mx -= viewport.x;
+    pick.my -= viewport.y;
+    pick.found = 0;
     int tick_size = _clamp_int(min_side / 34, 8, 11);
     int title_size = _clamp_int(min_side / 22, 11, 18);
     TTF_Font *tick_font = _get_openFont(ctx, tick_size);
@@ -1874,10 +1956,10 @@ static void _plot3d_render(PiChart3D *chart, int present)
     if (chart->title && title_font)
         _draw_TextAt(r, title_font, chart->title, W / 2, margin > 36 ? 24 : 12, _plot_styleInt(ctx, "text_color", PLOT3D_TEXT), 1, 1);
 
-    if (title_font)
-        TTF_CloseFont(title_font);
-    if (tick_font)
-        TTF_CloseFont(tick_font);
+    char status[128] = "x: -   y: -   z: -";
+    if (pick.found)
+        snprintf(status, sizeof(status), "x: %.5g   y: %.5g   z: %.5g", pick.x, pick.y, pick.z);
+    pi_view_Status(r, H, status);
 
     SDL_RenderSetViewport(r, &old_viewport);
 
@@ -1888,25 +1970,37 @@ static void _plot3d_render(PiChart3D *chart, int present)
 /* Set when a frame callback has just drawn its own charts. */
 static PiContext *drawn_by_callback = NULL;
 
-/* Remembers a shown chart. It replaces whatever used the same subplot cell, and
-   charts left over from a different grid layout. */
-static void _plot3d_remember(PiContext *ctx, PiChart3D *chart)
+static void _cell_of(Value v, int cell[3])
+{
+    if (IS_CHART3D(v))
+    {
+        PiChart3D *c = AS_CHART3D(v);
+        cell[0] = c->subplot_rows, cell[1] = c->subplot_cols, cell[2] = c->subplot_index;
+    }
+    else
+    {
+        PiChart *c = AS_CHART(v);
+        cell[0] = c->subplot_rows, cell[1] = c->subplot_cols, cell[2] = c->subplot_index;
+    }
+}
+
+/* Remembers a shown 2D or 3D chart. It replaces whatever used the same subplot
+   cell, and charts left over from a different grid layout. */
+void pt3d_Remember(PiContext *ctx, Value value)
 {
     List *old = ctx->plot3d_charts;
     List *kept = list_create(VALUE_SIZE);
+    int mine[3], other[3];
+    _cell_of(value, mine);
 
     for (int i = 0; old && i < LIST_SIZE(old); i++)
     {
         Value *v = (Value *)_list_getAt(old, i);
-        PiChart3D *other = AS_CHART3D(*v);
-        if (other != chart &&
-            other->subplot_rows == chart->subplot_rows &&
-            other->subplot_cols == chart->subplot_cols &&
-            other->subplot_index != chart->subplot_index)
+        _cell_of(*v, other);
+        if (other[0] == mine[0] && other[1] == mine[1] && other[2] != mine[2])
             _list_add(kept, v);
     }
 
-    Value value = NEW_OBJ((Object *)chart);
     _list_add(kept, &value);
 
     if (old)
@@ -1926,14 +2020,95 @@ void pt3d_RedrawContext(PiContext *ctx)
         return;
     }
 
+    ctx->plot_subplots_cleared = FALSE;
+
     /* Cell 1 clears the whole canvas, so it has to be drawn first. */
     for (int first = 1; first >= 0; first--)
         for (int i = 0; i < LIST_SIZE(ctx->plot3d_charts); i++)
         {
-            PiChart3D *chart = AS_CHART3D(*(Value *)_list_getAt(ctx->plot3d_charts, i));
-            if ((chart->subplot_index == 1) == first)
-                _plot3d_render(chart, 0);
+            Value v = *(Value *)_list_getAt(ctx->plot3d_charts, i);
+            int cell[3];
+            _cell_of(v, cell);
+            if ((cell[2] == 1) != first)
+                continue;
+            if (IS_CHART3D(v))
+                _plot3d_render(AS_CHART3D(v), 0);
+            else
+                pi_plot_Redraw(AS_CHART(v));
         }
+}
+
+static uint64_t _mix(uint64_t h, const void *data, size_t n)
+{
+    const unsigned char *p = data;
+    while (n--)
+        h = (h ^ *p++) * 1099511628211ULL;
+    return h;
+}
+#define MIX(h, v) ((h) = _mix((h), &(v), sizeof(v)))
+
+static uint64_t drawn_signature = 0;
+
+/* Forces the next frame to be drawn (window exposed, resized, moved). */
+void pt3d_Invalidate(void)
+{
+    drawn_signature = 0;
+}
+
+/* Also processes plot input. False when the charts would look as they did. */
+bool pt3d_NeedsRedraw(PiContext *ctx)
+{
+    if (!ctx || !ctx->plot3d_charts || LIST_SIZE(ctx->plot3d_charts) == 0)
+    {
+        if (ctx)
+            pi_view_Update(ctx);
+        return TRUE;
+    }
+    unsigned changes = pi_view_Update(ctx);
+    if (!IS_NIL(ctx->frame_callback))
+        return TRUE;
+
+    uint64_t h = 14695981039346656037ULL;
+    int x, y;
+    Uint32 buttons = SDL_GetMouseState(&x, &y);
+    MIX(h, changes);
+    MIX(h, buttons);
+    MIX(h, x);
+    MIX(h, y);
+    MIX(h, ctx->width);
+    MIX(h, ctx->height);
+    PiMap *style = IS_MAP(ctx->style) ? AS_MAP(ctx->style) : NULL;
+    MIX(h, style);
+    if (style)
+        MIX(h, style->table->version);
+
+    for (int i = 0; i < LIST_SIZE(ctx->plot3d_charts); i++)
+    {
+        Value v = *(Value *)_list_getAt(ctx->plot3d_charts, i);
+        if (IS_CHART3D(v))
+        {
+            PiChart3D *chart = AS_CHART3D(v);
+            int series = LIST_SIZE(chart->series);
+            MIX(h, chart);
+            MIX(h, series);
+            MIX(h, chart->azimuth);
+            MIX(h, chart->elevation);
+            MIX(h, chart->title);
+        }
+        else
+        {
+            PiChart *chart = AS_CHART(v);
+            int series = LIST_SIZE(chart->series);
+            MIX(h, chart);
+            MIX(h, series);
+            MIX(h, chart->title);
+        }
+    }
+
+    if (h == drawn_signature)
+        return FALSE;
+    drawn_signature = h;
+    return TRUE;
 }
 
 Value pt3d_show(VM *vm, int argc, Value *argv)
@@ -1952,7 +2127,7 @@ Value pt3d_show(VM *vm, int argc, Value *argv)
     int animated = chart->ctx && !IS_NIL(chart->ctx->frame_callback);
     if (chart->ctx)
     {
-        _plot3d_remember(chart->ctx, chart);
+        pt3d_Remember(chart->ctx, argv[0]);
         if (animated)
             drawn_by_callback = chart->ctx;
     }

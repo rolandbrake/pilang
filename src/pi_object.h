@@ -501,6 +501,7 @@ typedef struct PiChart3D
     double azimuth;
     double elevation;
     double distance;
+    double zoom;
 
     char *title;
     char *xlabel;

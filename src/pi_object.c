@@ -601,6 +601,7 @@ Object *new_chart3d(PiContext *ctx)
     chart->azimuth = -45.0;
     chart->elevation = 28.0;
     chart->distance = 1.0;
+    chart->zoom = 1.0;
     chart->title = NULL;
     chart->xlabel = NULL;
     chart->ylabel = NULL;

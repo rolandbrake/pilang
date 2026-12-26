@@ -93,6 +93,27 @@ plot.show(chart)
 draw.run(ctx)
 ```
 
+## Interactive controls
+
+Show the charts with `plot.show` and call `draw.run(ctx)` to enable mouse and
+keyboard interaction. These controls also work on
+[3D plots](plot3d.md#interactive-controls); no additional script functions or
+UI are required.
+
+| Action | Control |
+| --- | --- |
+| Read coordinates | Hover over the plot; the cursor becomes a crosshair |
+| Pan | Hold Ctrl and drag with the left mouse button |
+| Zoom toward the pointer | Scroll the mouse wheel |
+| Rotate a 3D plot | Drag with the left mouse button |
+| Reset all plots on the canvas | Press Ctrl+O |
+
+Each plot has a white coordinate ribbon with black text, regardless of the
+canvas style. For 2D plots it shows the x and y position under the pointer;
+for matrix and image plots, x and y refer to column and row positions. Dashes
+are shown when the pointer is outside the plot area. Ctrl+O restores the
+original pan and zoom, as well as the original rotation of 3D plots.
+
 ## Series
 
 ### `plot.line(chart, x, y_or_function, color = auto)`

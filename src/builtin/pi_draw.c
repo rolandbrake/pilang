@@ -307,6 +307,9 @@ typedef struct TransformState
 } TransformState;
 
 #define EVENT_QUEUE_CAPACITY 256
+/* Defined in pi_plot3d.c */
+void pt3d_Invalidate(void);
+bool pt3d_NeedsRedraw(PiContext *ctx);
 static void _pump_events(VM *vm, PiContext *ctx);
 
 #ifndef __EMSCRIPTEN__
@@ -332,6 +335,8 @@ static void _run_frame(VM *vm, PiContext *ctx)
     if (!ctx->running || ctx->cleaned || interrupt_requested)
         return;
 
+    if (!pt3d_NeedsRedraw(ctx))
+        return;
     pt3d_RedrawContext(ctx);
     SDL_RenderPresent((SDL_Renderer *)ctx->renderer);
 }
@@ -360,6 +365,8 @@ static int SDLCALL _live_eventWatch(void *userdata, SDL_Event *event)
     if (ctx->window &&
         event->window.windowID != SDL_GetWindowID((SDL_Window *)ctx->window))
         return 0;
+
+    pt3d_Invalidate();
 
     Uint32 now = SDL_GetTicks();
     if (now - _last_frame_tick < LIVE_FRAME_MIN_MS)
@@ -406,7 +413,7 @@ static int _web_runFrame(void)
         }
         vm->running = FALSE;
     }
-    if (ctx->running)
+    if (ctx->running && pt3d_NeedsRedraw(ctx))
     {
         pt3d_RedrawContext(ctx);
 #ifndef __EMSCRIPTEN__
@@ -992,6 +999,35 @@ static void _pump_events(VM *vm, PiContext *ctx)
     while (SDL_PollEvent(&sdl_event))
 #endif
     {
+        if (sdl_event.type == SDL_MOUSEWHEEL)
+        {
+            int mouse_x, mouse_y;
+#ifdef __EMSCRIPTEN__
+            mouse_x = _web_mouse_x();
+            mouse_y = _web_mouse_y();
+            bool same_window = TRUE;
+#else
+#if SDL_VERSION_ATLEAST(2, 26, 0)
+            mouse_x = sdl_event.wheel.mouseX;
+            mouse_y = sdl_event.wheel.mouseY;
+#else
+            SDL_GetMouseState(&mouse_x, &mouse_y);
+#endif
+            bool same_window = ctx->window &&
+                               sdl_event.wheel.windowID == SDL_GetWindowID((SDL_Window *)ctx->window);
+#endif
+            if (same_window)
+            {
+                double steps = sdl_event.wheel.y;
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+                if (sdl_event.wheel.preciseY != 0.0f)
+                    steps = sdl_event.wheel.preciseY;
+#endif
+                if (sdl_event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED)
+                    steps = -steps;
+                pt3d_HandleScroll(ctx, mouse_x, mouse_y, steps);
+            }
+        }
         bool escape_closes = ctx->close_on_escape &&
                              sdl_event.type == SDL_KEYDOWN &&
                              sdl_event.key.keysym.sym == SDLK_ESCAPE;

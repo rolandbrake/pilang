@@ -28,6 +28,129 @@ static TTF_Font *_get_openFont(VM *vm, PiContext *ctx, int size)
     return _plot_styleFont(vm, ctx, size);
 }
 
+/* SDL can build one vertex per pixel of a line, even off screen, and never
+   shrinks that buffer. So lines are clipped before SDL sees them. */
+static void _clipped_line(SDL_Renderer *r, int x0, int y0, int x1, int y1)
+{
+    SDL_Rect view;
+    SDL_RenderGetViewport(r, &view);
+    SDL_Rect area = {-2, -2, view.w + 4, view.h + 4};
+    if (SDL_IntersectRectAndLine(&area, &x0, &y0, &x1, &y1))
+        SDL_RenderDrawLine(r, x0, y0, x1, y1);
+}
+
+static void _set_drawColor(SDL_Renderer *r, int rgb, Uint8 a);
+
+#define PI_VIEW_SLOTS 32
+static PiView views[PI_VIEW_SLOTS];
+static unsigned view_changes = 1;
+static SDL_Rect g_frame; /* visible plot area of the chart being drawn */
+
+PiView *pi_view_Cell(PiContext *ctx, int rows, int cols, int index)
+{
+    static int next;
+    PiView *found = NULL, *empty = NULL;
+    for (int i = 0; i < PI_VIEW_SLOTS; i++)
+    {
+        PiView *v = &views[i];
+        if (v->ctx == ctx && (v->rows != rows || v->cols != cols))
+            v->ctx = NULL; /* left over from another layout */
+        if (v->ctx == ctx && v->index == index)
+            found = v;
+        else if (!v->ctx && !empty)
+            empty = v;
+    }
+    if (found)
+        return found;
+    PiView *v = empty ? empty : &views[next++ % PI_VIEW_SLOTS];
+    memset(v, 0, sizeof(*v));
+    v->ctx = ctx;
+    v->rows = rows;
+    v->cols = cols;
+    v->index = index;
+    v->zoom = 1.0;
+    return v;
+}
+
+static PiView *_view_at(PiContext *ctx, int x, int y)
+{
+    SDL_Point p = {x, y};
+    for (int i = 0; i < PI_VIEW_SLOTS; i++)
+        if (views[i].ctx == ctx && SDL_PointInRect(&p, &views[i].cell))
+            return &views[i];
+    return NULL;
+}
+
+/* Zooms around the mouse position. */
+void pi_view_Scroll(PiContext *ctx, int x, int y, double steps)
+{
+    PiView *v = _view_at(ctx, x, y);
+    if (!v || !isfinite(steps) || steps == 0)
+        return;
+    double zoom = v->zoom * pow(1.15, fmax(-20.0, fmin(20.0, steps)));
+    zoom = fmax(0.1, fmin(200.0, zoom));
+    double f = zoom / v->zoom;
+    double mx = x - (v->plot.x + v->plot.w / 2.0);
+    double my = y - (v->plot.y + v->plot.h / 2.0);
+    v->pan_x = mx - f * (mx - v->pan_x);
+    v->pan_y = my - f * (my - v->pan_y);
+    v->zoom = zoom;
+    view_changes++;
+}
+
+unsigned pi_view_Update(PiContext *ctx)
+{
+    static PiView *drag = NULL;
+    static int last_x, last_y;
+    static SDL_Cursor *cross = NULL;
+    static int is_cross = 0;
+
+    int x, y;
+    Uint32 buttons = SDL_GetMouseState(&x, &y);
+    int ctrl = (SDL_GetModState() & KMOD_CTRL) != 0;
+    PiView *over = _view_at(ctx, x, y);
+
+    if (ctrl && (buttons & SDL_BUTTON(SDL_BUTTON_LEFT)))
+    {
+        if (drag && (x != last_x || y != last_y))
+        {
+            drag->pan_x += x - last_x;
+            drag->pan_y += y - last_y;
+            view_changes++;
+        }
+        else if (!drag)
+            drag = over;
+        last_x = x;
+        last_y = y;
+    }
+    else
+        drag = NULL;
+
+    const Uint8 *keys = SDL_GetKeyboardState(NULL);
+    if (ctrl && keys[SDL_GetScancodeFromKey(SDLK_o)])
+        for (int i = 0; i < PI_VIEW_SLOTS; i++)
+        {
+            PiView *v = &views[i];
+            if (v->ctx != ctx || (v->zoom == 1.0 && !v->pan_x && !v->pan_y && !v->has_home))
+                continue;
+            v->zoom = 1.0;
+            v->pan_x = v->pan_y = 0.0;
+            if (v->has_home)
+                v->has_home = 2; /* 3D: restore the angles on next draw */
+            view_changes++;
+        }
+
+    int want = over != NULL;
+    if (want != is_cross)
+    {
+        if (!cross)
+            cross = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_CROSSHAIR);
+        SDL_SetCursor(want ? cross : SDL_GetDefaultCursor());
+        is_cross = want;
+    }
+    return view_changes;
+}
+
 static void _set_drawColor(SDL_Renderer *r, int rgb, Uint8 a)
 {
     Uint8 R = (Uint8)((rgb >> 16) & 255);
@@ -255,6 +378,25 @@ static void _draw_text(SDL_Renderer *r, TTF_Font *font, const char *text,
     }
 
     SDL_DestroyTexture(tex);
+}
+
+/* A white ribbon with black text. It uses its own font and fixed colors, so
+   the plot style never changes it. */
+void pi_view_Status(SDL_Renderer *r, int y, const char *text)
+{
+    static TTF_Font *font = NULL;
+    if (!font && (TTF_WasInit() || TTF_Init() == 0))
+        font = pi_openDefaultFont(11);
+
+    SDL_Rect view;
+    SDL_RenderGetViewport(r, &view);
+    SDL_Rect ribbon = {0, y, view.w, PLOT_STATUS_H};
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
+    _set_drawColor(r, 0xffffff, 255);
+    SDL_RenderFillRect(r, &ribbon);
+    _set_drawColor(r, 0xc0c0c0, 255);
+    _clipped_line(r, 0, y, view.w, y);
+    _draw_text(r, font, text, 8, y + PLOT_STATUS_H / 2, 0x000000, TEXT_CENTER_Y);
 }
 
 static void _measure_text(TTF_Font *font, const char *text, int flags, int *w, int *h)
@@ -502,12 +644,7 @@ static void _format_axisLabel(char *buffer, size_t size, double value)
         return;
     }
 
-    if (fabs(value) < 0.0001 || fabs(value) > 10000)
-        snprintf(buffer, size, "%.2e", value);
-    else if (fabs(value - round(value)) < 0.0001)
-        snprintf(buffer, size, "%.0f", value);
-    else
-        snprintf(buffer, size, "%.2f", value);
+    snprintf(buffer, size, "%.5g", value);
 }
 
 static int _adaptive_tickCount(int plot_span)
@@ -536,11 +673,11 @@ static void _draw_axisTicks(SDL_Renderer *r, PiChart *chart, TTF_Font *font, int
     for (int i = 0; i <= x_ticks; i++)
     {
         double t = (double)i / x_ticks;
-        double x_val = chart->xmin + t * (chart->xmax - chart->xmin - 1e-2);
+        double x_val = chart->xmin + t * (chart->xmax - chart->xmin);
         int px, py0, py1;
         _map_xy(chart, x_val, chart->ymin, W, H, xmargin, ymargin, &px, &py0);
         _map_xy(chart, x_val, chart->ymin - (chart->ymax - chart->ymin) * 0.02, W, H, xmargin, ymargin, &px, &py1);
-        SDL_RenderDrawLine(r, px, py0, px, py0 + 6);
+        _clipped_line(r, px, py0, px, py0 + 6);
 
         char label[32];
         _format_axisLabel(label, sizeof(label), x_val);
@@ -556,7 +693,7 @@ static void _draw_axisTicks(SDL_Renderer *r, PiChart *chart, TTF_Font *font, int
         int px0, py, px1;
         _map_xy(chart, chart->xmin, y_val, W, H, xmargin, ymargin, &px0, &py);
         _map_xy(chart, chart->xmin - (chart->xmax - chart->xmin) * 0.02, y_val, W, H, xmargin, ymargin, &px1, &py);
-        SDL_RenderDrawLine(r, px0 - 6, py, px0, py);
+        _clipped_line(r, px0 - 6, py, px0, py);
 
         char label[32];
         _format_axisLabel(label, sizeof(label), y_val);
@@ -585,10 +722,10 @@ static void _draw_filledBorderedCircle(SDL_Renderer *r,
     while (x <= y)
     {
         // draw horizontal spans instead of relying on sqrt()
-        SDL_RenderDrawLine(r, cx - x, cy + y, cx + x, cy + y);
-        SDL_RenderDrawLine(r, cx - x, cy - y, cx + x, cy - y);
-        SDL_RenderDrawLine(r, cx - y, cy + x, cx + y, cy + x);
-        SDL_RenderDrawLine(r, cx - y, cy - x, cx + y, cy - x);
+        _clipped_line(r, cx - x, cy + y, cx + x, cy + y);
+        _clipped_line(r, cx - x, cy - y, cx + x, cy - y);
+        _clipped_line(r, cx - y, cy + x, cx + y, cy + x);
+        _clipped_line(r, cx - y, cy - x, cx + y, cy - x);
 
         x++;
 
@@ -724,7 +861,7 @@ Value pt_func(VM *vm, int argc, Value *argv)
 
 Value pt_scatter(VM *vm, int argc, Value *argv)
 {
-    _plain_args(vm, argc, argv, 1);
+    _plain_args(vm, argc, argv, 0);
     if (argc < 1 || !IS_CHART(argv[0]))
     {
         vm_error(vm, "scatter() takes a chart as first argument");
@@ -765,7 +902,7 @@ Value pt_scatter(VM *vm, int argc, Value *argv)
 
 Value pt_line(VM *vm, int argc, Value *argv)
 {
-    _plain_args(vm, argc, argv, 1);
+    _plain_args(vm, argc, argv, 0);
     if (argc < 1 || !IS_CHART(argv[0]))
     {
         vm_error(vm, "line() takes a chart as first argument");
@@ -828,7 +965,7 @@ Value pt_bar(VM *vm, int argc, Value *argv)
 
 Value pt_hist(VM *vm, int argc, Value *argv)
 {
-    _plain_args(vm, argc, argv, 1);
+    _plain_args(vm, argc, argv, 0);
     if (argc < 1 || !IS_CHART(argv[0]))
     {
         vm_error(vm, "hist() takes a chart as first argument");
@@ -857,7 +994,7 @@ Value pt_hist(VM *vm, int argc, Value *argv)
 
 Value pt_step(VM *vm, int argc, Value *argv)
 {
-    _plain_args(vm, argc, argv, 1);
+    _plain_args(vm, argc, argv, 0);
     if (argc < 1 || !IS_CHART(argv[0]))
     {
         vm_error(vm, "step() takes a chart as first argument");
@@ -1490,7 +1627,7 @@ static void _series_segment(SDL_Renderer *r, int x0, int y0, int x1, int y1, int
         return;
     if (width <= 1)
     {
-        SDL_RenderDrawLine(r, x0, y0, x1, y1);
+        _clipped_line(r, x0, y0, x1, y1);
         return;
     }
 
@@ -1550,17 +1687,17 @@ static void _draw_scatter(DrawContext *dc, List *items)
             // "\" diagonal
             for (int i = -w; i <= w; i++)
             {
-                SDL_RenderDrawLine(dc->r,
-                                   px - len, py - len + i,
-                                   px + len, py + len + i);
+                _clipped_line(dc->r,
+                              px - len, py - len + i,
+                              px + len, py + len + i);
             }
 
             // "/" diagonal
             for (int i = -w; i <= w; i++)
             {
-                SDL_RenderDrawLine(dc->r,
-                                   px - len, py + len + i,
-                                   px + len, py - len + i);
+                _clipped_line(dc->r,
+                              px - len, py + len + i,
+                              px + len, py - len + i);
             }
         }
         else if (shape == 's')
@@ -1606,9 +1743,9 @@ static void _draw_line(DrawContext *dc, List *items)
         else
         {
             // Draw three slightly offset lines to create thickness = 2
-            SDL_RenderDrawLine(dc->r, p0x, p0y, p1x, p1y);
-            SDL_RenderDrawLine(dc->r, p0x + 1, p0y, p1x + 1, p1y);
-            SDL_RenderDrawLine(dc->r, p0x, p0y + 1, p1x, p1y + 1);
+            _clipped_line(dc->r, p0x, p0y, p1x, p1y);
+            _clipped_line(dc->r, p0x + 1, p0y, p1x + 1, p1y);
+            _clipped_line(dc->r, p0x, p0y + 1, p1x, p1y + 1);
         }
     }
 }
@@ -1646,14 +1783,14 @@ static void _draw_step(DrawContext *dc, List *items)
         }
 
         // Horizontal segment
-        SDL_RenderDrawLine(dc->r, p0x, p0y, p1x, p1y);
-        SDL_RenderDrawLine(dc->r, p0x + 1, p0y, p1x + 1, p1y);
-        SDL_RenderDrawLine(dc->r, p0x, p0y + 1, p1x, p1y + 1);
+        _clipped_line(dc->r, p0x, p0y, p1x, p1y);
+        _clipped_line(dc->r, p0x + 1, p0y, p1x + 1, p1y);
+        _clipped_line(dc->r, p0x, p0y + 1, p1x, p1y + 1);
 
         // Vertical segment
-        SDL_RenderDrawLine(dc->r, p1x, p1y, p2x, p2y);
-        SDL_RenderDrawLine(dc->r, p1x + 1, p1y, p2x + 1, p2y);
-        SDL_RenderDrawLine(dc->r, p1x, p1y + 1, p2x, p2y + 1);
+        _clipped_line(dc->r, p1x, p1y, p2x, p2y);
+        _clipped_line(dc->r, p1x + 1, p1y, p2x + 1, p2y);
+        _clipped_line(dc->r, p1x, p1y + 1, p2x, p2y + 1);
     }
 }
 
@@ -1822,15 +1959,16 @@ static void _draw_heatmap(DrawContext *dc, List *items,
         for (int col = 1; col < TENSOR_COLS(M); col++)
         {
             int x = heatmap_start_x + (int)(col * cell_size);
-            SDL_RenderDrawLine(dc->r, x, heatmap_start_y, x, heatmap_start_y + heatmap_height);
+            _clipped_line(dc->r, x, heatmap_start_y, x, heatmap_start_y + heatmap_height);
         }
         for (int row = 1; row < TENSOR_ROWS(M); row++)
         {
             int y = heatmap_start_y + (int)(row * cell_size);
-            SDL_RenderDrawLine(dc->r, heatmap_start_x, y, heatmap_start_x + heatmap_width, y);
+            _clipped_line(dc->r, heatmap_start_x, y, heatmap_start_x + heatmap_width, y);
         }
     }
 
+    SDL_RenderSetClipRect(dc->r, NULL);
     if (_opt(&o, OPT_COLORBAR, 1) != 0.0)
         _plot_colorbar(dc->r, dc->chart->ctx, border_right + 14, border_top, border_bottom - border_top,
                        zmin, zmax, cmap, -1, -1, o.label, dc->W - 2);
@@ -1911,18 +2049,19 @@ static void _draw_imshowTensor2D(DrawContext *dc, PiTensor *M, const PlotOpts *o
         for (int col = 1; col < TENSOR_COLS(M); col++)
         {
             int x = start_x + (int)((double)col * width / TENSOR_COLS(M));
-            SDL_RenderDrawLine(dc->r, x, start_y, x, start_y + height);
+            _clipped_line(dc->r, x, start_y, x, start_y + height);
         }
         for (int row = 1; row < TENSOR_ROWS(M); row++)
         {
             int y = start_y + (int)((double)row * height / TENSOR_ROWS(M));
-            SDL_RenderDrawLine(dc->r, start_x, y, start_x + width, y);
+            _clipped_line(dc->r, start_x, y, start_x + width, y);
         }
         SDL_SetRenderDrawBlendMode(dc->r, SDL_BLENDMODE_NONE);
     }
 
+    SDL_RenderSetClipRect(dc->r, NULL);
     if (_opt(o, OPT_COLORBAR, 0) != 0.0)
-        _plot_colorbar(dc->r, dc->chart->ctx, start_x + width + 14, start_y, height,
+        _plot_colorbar(dc->r, dc->chart->ctx, g_frame.x + g_frame.w + 14, g_frame.y, g_frame.h,
                        zmin, zmax, cmap, -1, -1, o->label, dc->W - 2);
 }
 
@@ -2026,7 +2165,8 @@ static void _draw_gridAxisTicks(SDL_Renderer *r, TTF_Font *font, PiContext *ctx,
                                 int border_left, int border_top,
                                 int border_right, int border_bottom,
                                 int rows, int cols,
-                                double cell_width, double cell_height)
+                                double cell_width, double cell_height,
+                                int data_left, int data_top, double zoom)
 {
     if (rows <= 0 || cols <= 0 || cell_width <= 0.0 || cell_height <= 0.0)
         return;
@@ -2037,8 +2177,8 @@ static void _draw_gridAxisTicks(SDL_Renderer *r, TTF_Font *font, PiContext *ctx,
         x_count = 5;
     if (y_count > 5)
         y_count = 5;
-    int x_step = (int)ceil((double)cols / x_count);
-    int y_step = (int)ceil((double)rows / y_count);
+    int x_step = (int)ceil(cols / zoom / x_count);
+    int y_step = (int)ceil(rows / zoom / y_count);
     if (x_step < 1)
         x_step = 1;
     if (y_step < 1)
@@ -2064,8 +2204,10 @@ static void _draw_gridAxisTicks(SDL_Renderer *r, TTF_Font *font, PiContext *ctx,
 
     for (int col = 0; col < cols; col += x_step)
     {
-        int x = border_left + (int)lrint((col + 0.5) * cell_width);
-        SDL_RenderDrawLine(r, x, border_bottom + 1, x, border_bottom + 5);
+        int x = data_left + (int)lrint((col + 0.5) * cell_width);
+        if (x < border_left || x > border_right)
+            continue;
+        _clipped_line(r, x, border_bottom + 1, x, border_bottom + 5);
 
         char label[32];
         snprintf(label, sizeof(label), "%d", col);
@@ -2083,10 +2225,10 @@ static void _draw_gridAxisTicks(SDL_Renderer *r, TTF_Font *font, PiContext *ctx,
     }
 
     int last_col = cols - 1;
-    if (last_col >= 0 && last_col % x_step != 0)
+    if (zoom == 1.0 && last_col >= 0 && last_col % x_step != 0)
     {
-        int x = border_left + (int)lrint((last_col + 0.5) * cell_width);
-        SDL_RenderDrawLine(r, x, border_bottom + 1, x, border_bottom + 5);
+        int x = data_left + (int)lrint((last_col + 0.5) * cell_width);
+        _clipped_line(r, x, border_bottom + 1, x, border_bottom + 5);
         char label[32];
         snprintf(label, sizeof(label), "%d", last_col);
         if (font)
@@ -2104,8 +2246,10 @@ static void _draw_gridAxisTicks(SDL_Renderer *r, TTF_Font *font, PiContext *ctx,
 
     for (int row = 0; row < rows; row += y_step)
     {
-        int y = border_top + (int)lrint((row + 0.5) * cell_height);
-        SDL_RenderDrawLine(r, border_left - 5, y, border_left - 1, y);
+        int y = data_top + (int)lrint((row + 0.5) * cell_height);
+        if (y < border_top || y > border_bottom)
+            continue;
+        _clipped_line(r, border_left - 5, y, border_left - 1, y);
 
         char label[32];
         snprintf(label, sizeof(label), "%d", row);
@@ -2121,10 +2265,10 @@ static void _draw_gridAxisTicks(SDL_Renderer *r, TTF_Font *font, PiContext *ctx,
     }
 
     int last_row = rows - 1;
-    if (last_row >= 0 && last_row % y_step != 0)
+    if (zoom == 1.0 && last_row >= 0 && last_row % y_step != 0)
     {
-        int y = border_top + (int)lrint((last_row + 0.5) * cell_height);
-        SDL_RenderDrawLine(r, border_left - 5, y, border_left - 1, y);
+        int y = data_top + (int)lrint((last_row + 0.5) * cell_height);
+        _clipped_line(r, border_left - 5, y, border_left - 1, y);
         char label[32];
         snprintf(label, sizeof(label), "%d", last_row);
         if (font)
@@ -2195,9 +2339,9 @@ static void _map_gridPoint(PiTensor *M, double x, double y,
 
 static void _draw_softLine(SDL_Renderer *r, int x0, int y0, int x1, int y1)
 {
-    SDL_RenderDrawLine(r, x0, y0, x1, y1);
-    SDL_RenderDrawLine(r, x0 + 1, y0, x1 + 1, y1);
-    SDL_RenderDrawLine(r, x0, y0 + 1, x1, y1 + 1);
+    _clipped_line(r, x0, y0, x1, y1);
+    _clipped_line(r, x0 + 1, y0, x1 + 1, y1);
+    _clipped_line(r, x0, y0 + 1, x1, y1 + 1);
 }
 
 static void _draw_contour(DrawContext *dc, List *items,
@@ -2242,7 +2386,7 @@ static void _draw_contour(DrawContext *dc, List *items,
     _tensor_minmax(M, &zmin, &zmax);
 
     SDL_Rect clip = {start_x + 1, start_y + 1, width - 1, height - 1};
-    if (clip.w <= 0 || clip.h <= 0)
+    if (clip.w <= 0 || clip.h <= 0 || !SDL_IntersectRect(&clip, &g_frame, &clip))
         return;
 
     SDL_RenderSetClipRect(dc->r, &clip);
@@ -2513,24 +2657,16 @@ static void _draw_VectorField(DrawContext *dc, List *items, int stream_mode,
     SDL_RenderSetClipRect(dc->r, NULL);
 }
 
-Value pt_show(VM *vm, int argc, Value *argv)
+static void _plot2d_render(VM *vm, PiChart *chart)
 {
-    _plain_args(vm, argc, argv, 1);
-    if (argc < 1 || !IS_CHART(argv[0]))
-    {
-        vm_error(vm, "show() takes a chart as first argument");
-        return NIL_VAL;
-    }
-    PiChart *chart = AS_CHART(argv[0]);
-    _kw_check(vm, "show", "");
     PiContext *ctx = chart->ctx;
     SDL_Renderer *r = ctx ? (SDL_Renderer *)ctx->renderer : NULL;
 
     if (!ctx || !r || ctx->width <= 0 || ctx->height <= 0)
-        return NIL_VAL;
+        return;
 
     if (!_plot_validateStyle(vm, ctx->style))
-        return NIL_VAL;
+        return;
     PiMap *style_map = IS_MAP(ctx->style) ? AS_MAP(ctx->style) : NULL;
     uint64_t style_version = style_map ? style_map->table->version : 0;
     if (ctx->plot_style_seen != style_map || ctx->plot_style_version != style_version)
@@ -2547,7 +2683,7 @@ Value pt_show(VM *vm, int argc, Value *argv)
     if (!_subplot_rect(ctx->width, ctx->height,
                        chart->subplot_rows, chart->subplot_cols, chart->subplot_index,
                        &viewport))
-        return NIL_VAL;
+        return;
 
     int is_subplot = _chart_HasSubplot(chart);
     if (is_subplot && !ctx->plot_subplots_cleared)
@@ -2560,7 +2696,7 @@ Value pt_show(VM *vm, int argc, Value *argv)
 
     SDL_RenderSetViewport(r, &viewport);
 
-    int W = viewport.w, H = viewport.h;
+    int W = viewport.w, H = viewport.h - PLOT_STATUS_H;
     int font_scale = W < H ? W : H;
     int tick_size = _clamp_int(font_scale / 34, 8, 11);
     int label_size = _clamp_int(font_scale / 24, 10, 16);
@@ -2579,10 +2715,23 @@ Value pt_show(VM *vm, int argc, Value *argv)
 
     _chart_computeBounds(chart);
 
+    PiView *view = pi_view_Cell(ctx, chart->subplot_rows, chart->subplot_cols, chart->subplot_index);
+    double home[4] = {chart->xmin, chart->xmax, chart->ymin, chart->ymax};
+    {
+        int pw = W - left_margin - margin, ph = H - 2 * margin;
+        double xs = (home[1] - home[0]) / view->zoom, ys = (home[3] - home[2]) / view->zoom;
+        double xc = (home[0] + home[1]) / 2 - view->pan_x / (pw > 0 ? pw : 1) * xs;
+        double yc = (home[2] + home[3]) / 2 + view->pan_y / (ph > 0 ? ph : 1) * ys;
+        chart->xmin = xc - xs / 2;
+        chart->xmax = xc + xs / 2;
+        chart->ymin = yc - ys / 2;
+        chart->ymax = yc + ys / 2;
+    }
+
     _set_drawColor(r, _plot_styleInt(ctx, "background", 0xffffff), 255);
     if (is_subplot)
     {
-        SDL_Rect clear_rect = {0, 0, W, H};
+        SDL_Rect clear_rect = {0, 0, W, viewport.h};
         SDL_RenderFillRect(r, &clear_rect);
     }
     else
@@ -2727,6 +2876,25 @@ Value pt_show(VM *vm, int argc, Value *argv)
                             border_right - border_left,
                             border_bottom - border_top};
 
+    g_frame = (SDL_Rect){border_left + 1, border_top + 1,
+                         border_rect.w - 1, border_rect.h - 1};
+    view->cell = viewport;
+    view->plot = (SDL_Rect){viewport.x + border_left, viewport.y + border_top,
+                            border_rect.w, border_rect.h};
+
+    /* Grid plots zoom and pan the data rectangle inside a fixed frame. */
+    if (has_grid_plot && grid_rows > 0 && grid_cols > 0)
+    {
+        double cx = border_left + border_rect.w / 2.0, cy = border_top + border_rect.h / 2.0;
+        heatmap_start_x = (int)lrint(cx + (heatmap_start_x - cx) * view->zoom + view->pan_x);
+        heatmap_start_y = (int)lrint(cy + (heatmap_start_y - cy) * view->zoom + view->pan_y);
+        heatmap_width = (int)lrint(heatmap_width * view->zoom);
+        heatmap_height = (int)lrint(heatmap_height * view->zoom);
+        cell_width *= view->zoom;
+        cell_height *= view->zoom;
+        cell_size *= view->zoom;
+    }
+
     // Lightly tint the plot area while keeping labels and margins white.
     _set_drawColor(r, _plot_styleInt(ctx, "plot_background", 0xf7f7f7), 255);
     SDL_RenderFillRect(r, &border_rect);
@@ -2770,10 +2938,10 @@ Value pt_show(VM *vm, int argc, Value *argv)
                 int px0, py0, px1, py1;
                 _map_xy(chart, tx, chart->ymin, W, H, left_margin, margin, &px0, &py0);
                 _map_xy(chart, tx, chart->ymax, W, H, left_margin, margin, &px1, &py1);
-                SDL_RenderDrawLine(r, px0, py0, px1, py1);
+                _clipped_line(r, px0, py0, px1, py1);
                 _map_xy(chart, chart->xmin, ty, W, H, left_margin, margin, &px0, &py0);
                 _map_xy(chart, chart->xmax, ty, W, H, left_margin, margin, &px1, &py1);
-                SDL_RenderDrawLine(r, px0, py0, px1, py1);
+                _clipped_line(r, px0, py0, px1, py1);
             }
             SDL_RenderSetClipRect(r, NULL);
         }
@@ -2798,6 +2966,7 @@ Value pt_show(VM *vm, int argc, Value *argv)
 
         SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
         DrawContext dc = {r, chart, W, H, left_margin, margin, _palette_color(series_index)};
+        SDL_RenderSetClipRect(r, strcmp(kind, "legend") ? &g_frame : NULL);
 
         if (!strcmp(kind, "legend"))
         {
@@ -2867,6 +3036,8 @@ Value pt_show(VM *vm, int argc, Value *argv)
         }
     }
 
+    SDL_RenderSetClipRect(r, NULL);
+
     if (has_grid_plot)
     {
         if (chart->show_axes)
@@ -2877,23 +3048,65 @@ Value pt_show(VM *vm, int argc, Value *argv)
         if (chart->show_ticks)
             _draw_gridAxisTicks(r, tick_font, ctx,
                                 border_left, border_top, border_right, border_bottom,
-                                grid_rows, grid_cols, cell_width, cell_height);
+                                grid_rows, grid_cols, cell_width, cell_height,
+                                heatmap_start_x, heatmap_start_y, view->zoom);
     }
 
-    if (title_font)
-        TTF_CloseFont(title_font);
-    if (label_font)
-        TTF_CloseFont(label_font);
-    if (tick_font)
-        TTF_CloseFont(tick_font);
-    if (legend_font)
-        TTF_CloseFont(legend_font);
+    int mx, my;
+    SDL_GetMouseState(&mx, &my);
+    mx -= viewport.x;
+    my -= viewport.y;
+    SDL_Point mouse = {mx, my};
+    char status[96] = "x: -   y: -";
+    if (SDL_PointInRect(&mouse, &border_rect) && border_rect.w > 0 && border_rect.h > 0)
+    {
+        double x, y;
+        if (has_grid_plot && cell_width > 0 && cell_height > 0)
+        {
+            x = (mx - heatmap_start_x) / cell_width;
+            y = (my - heatmap_start_y) / cell_height;
+        }
+        else
+        {
+            x = chart->xmin + (double)(mx - left_margin) / (W - left_margin - margin) * (chart->xmax - chart->xmin);
+            y = chart->ymin + (double)(H - margin - my) / (H - 2 * margin) * (chart->ymax - chart->ymin);
+        }
+        snprintf(status, sizeof(status), "x: %.5g   y: %.5g", x, y);
+    }
+    pi_view_Status(r, H, status);
+
+    chart->xmin = home[0];
+    chart->xmax = home[1];
+    chart->ymin = home[2];
+    chart->ymax = home[3];
 
     SDL_RenderSetViewport(r, &old_viewport);
+}
+
+Value pt_show(VM *vm, int argc, Value *argv)
+{
+    _plain_args(vm, argc, argv, 1);
+    if (argc < 1 || !IS_CHART(argv[0]))
+    {
+        vm_error(vm, "show() takes a chart as first argument");
+        return NIL_VAL;
+    }
+    PiChart *chart = AS_CHART(argv[0]);
+    _kw_check(vm, "show", "");
+    int animated = chart->ctx && !IS_NIL(chart->ctx->frame_callback);
+    if (chart->ctx && !animated)
+        pt3d_Remember(chart->ctx, argv[0]);
+    _plot2d_render(vm, chart);
     /* The draw loop presents animated canvases itself. */
-    if (IS_NIL(ctx->frame_callback))
-        SDL_RenderPresent(r);
+    if (!animated && chart->ctx && chart->ctx->renderer)
+        SDL_RenderPresent((SDL_Renderer *)chart->ctx->renderer);
     return argv[0];
+}
+
+void pi_plot_Redraw(PiChart *chart)
+{
+    if (chart->ctx && chart->ctx->vm)
+        _plot2d_render(chart->ctx->vm, chart);
 }
 
 static BuiltinFunc plot_funcs[] = {

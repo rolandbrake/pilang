@@ -49,6 +49,28 @@ Creates a 3D chart attached to a `draw` context.
 Renders the 3D chart. When using a canvas window, call `draw.run(ctx)` after
 showing the chart.
 
+## Interactive controls
+
+Show the charts with `plot3d.show` and call `draw.run(ctx)` to enable mouse
+and keyboard interaction. These controls also work on [2D plots](plot.md#interactive-controls);
+no additional script functions or UI are required.
+
+| Action | Control |
+| --- | --- |
+| Read coordinates | Hover over the plot; the cursor becomes a crosshair |
+| Pan | Hold Ctrl and drag with the left mouse button |
+| Zoom toward the pointer | Scroll the mouse wheel |
+| Rotate | Drag with the left mouse button |
+| Reset all plots on the canvas | Press Ctrl+O |
+
+A white ribbon with black text beneath each plot displays x, y, and z
+coordinates independently of the canvas style. For surfaces, meshes, and
+wireframes, it reports the interpolated point under the pointer, with x as
+the tensor column and y as the row. For scatter plots, it reports a point
+within 10 pixels of the pointer; if several points are in range, the frontmost
+candidate is selected. Dashes appear when no point is found. Ctrl+O restores
+the original pan, zoom, and rotation.
+
 ## Series
 
 ### `plot3d.surface(chart, z, ...)`

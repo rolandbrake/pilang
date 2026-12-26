@@ -77,16 +77,58 @@ static inline int _plot_styleInt(PiContext *ctx, const char *name, int fallback)
     return v ? (int)AS_NUM(*v) : fallback;
 }
 
+#define PLOT_FONT_SLOTS 8
+
+/* Returns a cached font, so fonts are not reopened on every draw.
+   The cache owns the font: callers must NOT close it. */
 static inline TTF_Font *_plot_styleFont(VM *vm, PiContext *ctx, int size)
 {
-    Value *font = _plot_styleValue(ctx, "font");
+    static struct
+    {
+        TTF_Font *font;
+        PiContext *ctx;
+        PiMap *style;
+        uint64_t version, used;
+        int size;
+    } slots[PLOT_FONT_SLOTS];
+    static uint64_t clock;
+
+    PiMap *style = ctx && IS_MAP(ctx->style) ? AS_MAP(ctx->style) : NULL;
+    uint64_t version = style ? style->table->version : 0;
     size = _plot_styleInt(ctx, "font_size", size);
+
+    int oldest = 0;
+    for (int i = 0; i < PLOT_FONT_SLOTS; i++)
+    {
+        if (slots[i].font && slots[i].ctx == ctx && slots[i].style == style &&
+            slots[i].version == version && slots[i].size == size)
+        {
+            slots[i].used = ++clock;
+            return slots[i].font;
+        }
+        if (slots[i].used < slots[oldest].used)
+            oldest = i;
+    }
+
+    Value *path = _plot_styleValue(ctx, "font");
+    TTF_Font *font = path ? TTF_OpenFont(AS_CSTRING(*path), size) : pi_openDefaultFont(size);
     if (!font)
-        return pi_openDefaultFont(size);
-    TTF_Font *result = TTF_OpenFont(AS_CSTRING(*font), size);
-    if (!result)
-        vm_errorf(vm, "Could not open style font '%s': %s", AS_CSTRING(*font), TTF_GetError());
-    return result;
+    {
+        if (path)
+            vm_errorf(vm, "Could not open style font '%s': %s", AS_CSTRING(*path), TTF_GetError());
+        return NULL;
+    }
+
+    /* Replace the least recently used font, never one just handed out. */
+    if (slots[oldest].font)
+        TTF_CloseFont(slots[oldest].font);
+    slots[oldest].font = font;
+    slots[oldest].ctx = ctx;
+    slots[oldest].style = style;
+    slots[oldest].version = version;
+    slots[oldest].size = size;
+    slots[oldest].used = ++clock;
+    return font;
 }
 
 typedef struct
@@ -123,6 +165,27 @@ Value pt_axes(VM *vm, int argc, Value *argv);
 Value pt_legend(VM *vm, int argc, Value *argv);
 Value pt_subplot(VM *vm, int argc, Value *argv);
 
+/* ---- Interactive view (defined in pi_plot.c) ----
+   State is kept per subplot cell, so it survives charts being recreated. */
+#define PLOT_STATUS_H 18
+
+typedef struct
+{
+    PiContext *ctx;
+    int rows, cols, index;
+    double zoom, pan_x, pan_y;
+    double home_az, home_el;
+    int has_home;
+    SDL_Rect cell, plot; /* canvas coordinates, set on each draw */
+} PiView;
+
+PiView *pi_view_Cell(PiContext *ctx, int rows, int cols, int index);
+void pi_view_Scroll(PiContext *ctx, int x, int y, double steps);
+/* Handles Ctrl+drag, Ctrl+O and the cursor. Returns a change counter. */
+unsigned pi_view_Update(PiContext *ctx);
+void pi_view_Status(SDL_Renderer *r, int y, const char *text);
+void pi_plot_Redraw(PiChart *chart);
+void pt3d_Remember(PiContext *ctx, Value chart);
 
 #define PLOT_OPTS_TAG "\x01opts"
 #define PLOT_COLORBAR_SPACE 64
@@ -262,7 +325,6 @@ static inline PlotOpts _opts_of(List *items)
     return o;
 }
 
-
 static inline void _cmap_rgb(int cmap, double t, Uint8 *R, Uint8 *G, Uint8 *B)
 {
     static const int stops[6][5] = {
@@ -376,7 +438,6 @@ static inline void _plot_colorbar(SDL_Renderer *r, PiContext *ctx, int x, int y,
             SDL_SetRenderDrawColor(r, R, G, B, 255);
             SDL_RenderDrawLine(r, x, y + i, x + w - 1, y + i);
         }
-
     }
 
     /* Draw black border. */
@@ -412,8 +473,6 @@ static inline void _plot_colorbar(SDL_Renderer *r, PiContext *ctx, int x, int y,
     {
         if (label && label[0])
             _bar_text(r, font, label, x + w / 2, y - 12, 1, max_right, text_color);
-
-        TTF_CloseFont(font);
     }
 }
 

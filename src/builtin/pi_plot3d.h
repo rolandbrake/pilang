@@ -13,6 +13,7 @@ Value pt3d_chart(VM *vm, int argc, Value *argv);
 
 Value pt3d_show(VM *vm, int argc, Value *argv);
 void pt3d_RedrawContext(PiContext *ctx);
+void pt3d_HandleScroll(PiContext *ctx, int x, int y, double steps);
 
 Value pt3d_title(VM *vm, int argc, Value *argv);
 Value pt3d_xlabel(VM *vm, int argc, Value *argv);
