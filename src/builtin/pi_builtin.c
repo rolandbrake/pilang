@@ -1,5 +1,6 @@
 #include "pi_builtin.h"
 #include "pi_col.h"
+#include "tensor/tn_create.h"
 #include "../pi_value.h"
 
 BuiltinConst builtin_constants[] = {
@@ -56,6 +57,7 @@ BuiltinFunc builtin_functions[] = {
     {"str", pi_str},
     {"bool", pi_bool},
     {"list", pi_list},
+    {"tensor", tn_tensor},
 
     // Collections
     {"push", pi_push},

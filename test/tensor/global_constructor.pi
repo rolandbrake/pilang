@@ -1,0 +1,7 @@
+data = tensor([[1, 2], [3, 4]])
+assert(data[0, 1] == 2 && data[1, 0] == 3,
+       "tensor constructor should be available without an import")
+
+import tensor:t
+other = t.tensor([5, 6])
+assert(other[1] == 6, "tensor module constructor should still work")
