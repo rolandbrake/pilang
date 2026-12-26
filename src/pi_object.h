@@ -433,6 +433,7 @@ typedef struct PiContext
     void *image_cache; /* PiDraw cached SDL textures; owned by src/builtin/pi_draw.c */
 
     Value frame_callback;
+    Value style;       // Shared plot style map.
     struct VM *vm;
 
     SDL_Rect clip_rect; // clipping rectangle
@@ -447,6 +448,8 @@ typedef struct PiContext
     double current_fps;
 
     bool plot_subplots_cleared;
+    PiMap *plot_style_seen;
+    uint64_t plot_style_version;
 
     int mouse_x, mouse_y;
     uint32_t mouse_buttons;

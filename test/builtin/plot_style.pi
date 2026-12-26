@@ -1,0 +1,38 @@
+import draw
+import plot
+import plot3d
+import tensor:t
+import sys
+
+let ctx = draw.canvas(480, 320, "Plot style", nil, false, style={
+    background: 0x0b2b4a,
+    plot_background: 0x10395c,
+    grid_color: 0x477b9f,
+    axis_color: 0xc4e7f5,
+    text_color: 0xeaf8ff,
+    font: "resources/JetBrainsMono-Light.ttf",
+    font_size: 14
+})
+assert(ctx.style.background == 0x0b2b4a, "constructor stores style")
+let other = draw.canvas(120, 100, "Other style", nil, false)
+other.style.background = 0x112233
+assert(ctx.style.background == 0x0b2b4a, "styles are independent by default")
+draw.close(other)
+sys.gc()
+ctx.style.grid_color = 0x5588aa
+let left = plot.chart(ctx)
+plot.subplot(left, 1, 2, 1)
+plot.line(left, [0, 1], [1, 2])
+plot.legend(left, ["test"])
+plot.show(left)
+
+let right = plot3d.chart(ctx)
+plot3d.subplot(right, 1, 2, 2)
+plot3d.surface(right, t.tensor([[0, 1], [1, 2]]), colorbar=true)
+plot3d.show(right)
+
+ctx.style = {background: 0x102030, text_color: 0xffffff}
+assert(ctx.style.background == 0x102030, "style can be replaced")
+plot.show(left)
+plot3d.show(right)
+draw.close(ctx)

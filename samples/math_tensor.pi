@@ -1,0 +1,16 @@
+import math
+import tensor:t
+
+a = t.tensor([[0, 1], [4, 9]], dtype=t.int64)
+println(math.sin(a))
+println(math.sqrt(a))
+println(math.floor(a), math.floor(a).dtype())
+println(math.log2(a))
+println(math.sum(a), math.sum(a, dim=0))
+println(min(a), max(a, 1))
+println(abs(a), pow(a, 0.5), a)
+println(t.add(a, t.tensor([10, 20])), t.mult(a, t.tensor([[2], [3]])))
+println(t.eq(a, t.tensor([0, 9])))
+println(t.exp(a), t.sign(a))
+println(math.sin(0), math.sqrt([4, 9]), math.logE([1, math.E]), round([1.5, 2.4]), 
+        pow(2, 3), math.sum([1, 2]), min(3, 1))

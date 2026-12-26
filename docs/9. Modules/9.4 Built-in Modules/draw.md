@@ -40,7 +40,7 @@ draw.present(ctx)
 draw.run(ctx)
 ```
 
-## `draw.canvas(width, height, title = nil, icon = nil, show_launch = true, close_on_escape = true)`
+## `draw.canvas(width, height, title = nil, icon = nil, show_launch = true, close_on_escape = true, style = nil)`
 
 Creates a drawing canvas or window.
 
@@ -76,6 +76,31 @@ need placeholder values:
 ```swift
 draw.canvas(640, 480, title="Demo", show_launch=false)
 ```
+
+The `style` keyword sets a shared style map for 2D and 3D plots on this
+canvas. Omitted keys use the existing default appearance. For example:
+
+```swift
+let ctx = draw.canvas(900, 600, "Blueprint", style={
+    background: 0x0b2b4a,
+    plot_background: 0x10395c,
+    grid_color: 0x477b9f,
+    axis_color: 0xc4e7f5,
+    text_color: 0xeaf8ff,
+    font: "resources/JetBrainsMono-Light.ttf",
+    font_size: 14
+})
+
+ctx.style.grid_color = 0x6699bb
+// Or replace the map: ctx.style = {background: 0x102030}
+```
+
+Colors are RGB integers from `0x000000` to `0xffffff`; `font` is a font file
+path and `font_size` is an integer from 1 to 256. Invalid styles and font
+paths produce errors. The map is shared by charts on the context. Changes
+take effect on the next render: call `plot.show(chart)` again for a 2D plot;
+3D charts also redraw in the drawing loop. `style` affects plotting, not
+ordinary `draw` primitives or text drawn directly with `draw.text`.
 
 ## `draw.run(callback = nil)`
 

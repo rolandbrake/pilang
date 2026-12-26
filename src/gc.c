@@ -464,6 +464,7 @@ static void _mark_references(Object *obj)
     {
         PiContext *ctx = (PiContext *)obj;
         mark_value(ctx->frame_callback);
+        mark_value(ctx->style);
         for (int i = 0; i < EVENT_COUNT; i++)
             for (int j = 0; j < ctx->handlers[i].count; j++)
                 if (ctx->handlers[i].fns[j])

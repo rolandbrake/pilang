@@ -1,0 +1,34 @@
+import draw
+import plot3d
+import tensor:t
+import math.{exp}
+
+// const CORNFLOWER_BLUE = 0xFFC000
+const CORNFLOWER_BLUE = 0x00B0F0
+
+ctx = draw.canvas(500, 500, "Gaussian Dome Blueprint", style={
+    background: CORNFLOWER_BLUE,
+    plot_background: CORNFLOWER_BLUE,
+    grid_color: 0xffffff,
+    axis_color: 0xffffff,
+    text_color: 0xffffff,
+    font_size: 14
+})
+
+// A Gaussian evaluated over a two-dimensional grid.
+x = t.linspace(-3, 3, 31).reshape((1, -1))
+y = t.tran(x)
+z = exp((x * x + y * y) * -0.5)
+
+chart = plot3d.chart(ctx)
+
+plot3d.wireframe(chart, z, color=0xffffff, width=1)
+plot3d.title(chart, "Gaussian Dome")
+plot3d.xlabel(chart, "X")
+plot3d.ylabel(chart, "Y")
+plot3d.zlabel(chart, "Height")
+
+plot3d.view(chart, azimuth=-45, elevation=30)
+
+plot3d.show(chart)
+draw.run(ctx)

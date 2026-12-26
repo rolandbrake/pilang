@@ -11,6 +11,7 @@
 #include <SDL2/SDL_image.h>
 #include <SDL2/SDL_ttf.h>
 #include "pi_font.h"
+#include "pi_plot.h"
 #include "../pi_package.h"
 #ifdef __EMSCRIPTEN__
 
@@ -1051,6 +1052,7 @@ Value dw_canvas(VM *vm, int argc, Value *argv)
         show_launch = AS_BOOL(argv[4]);
     }
     bool close_on_escape = TRUE;
+    Value style = NEW_NIL();
     if (argc > 5 && !IS_NIL(argv[5]))
     {
         if (!IS_BOOL(argv[5]))
@@ -1091,6 +1093,12 @@ Value dw_canvas(VM *vm, int argc, Value *argv)
                 vm_error(vm, "canvas() Escape behavior flag must be a boolean");
             close_on_escape = AS_BOOL(value);
         }
+        if (_kw_get(kwargs, "style", &value) && !IS_NIL(value))
+        {
+            if (!_plot_validateStyle(vm, value))
+                return NEW_NIL();
+            style = value;
+        }
     }
 
 #if defined(_WIN32) && !defined(__EMSCRIPTEN__)
@@ -1101,6 +1109,8 @@ Value dw_canvas(VM *vm, int argc, Value *argv)
 
     PiContext *ctx = (PiContext *)new_context();
     ctx->close_on_escape = close_on_escape;
+    ctx->vm = vm;
+    ctx->style = IS_NIL(style) ? NEW_OBJ(add_obj(vm, new_map(ht_create(sizeof(Value))))) : style;
 #ifdef __EMSCRIPTEN__
     _web_canvas_init(w, h);
     ctx->renderer = ctx;
@@ -2247,6 +2257,12 @@ bool dw_contextGet(VM *vm, PiContext *ctx, const char *name, Value *result)
 {
     SDL_Window *window = (SDL_Window *)ctx->window;
 
+    if (strcmp(name, "style") == 0)
+    {
+        *result = ctx->style;
+        return TRUE;
+    }
+
     if (strcmp(name, "width") == 0)
     {
         int w = ctx->width;
@@ -2320,6 +2336,21 @@ bool dw_contextGet(VM *vm, PiContext *ctx, const char *name, Value *result)
 bool dw_contextSet(VM *vm, PiContext *ctx, const char *name, Value value)
 {
     SDL_Window *window = (SDL_Window *)ctx->window;
+
+    if (strcmp(name, "style") == 0)
+    {
+        if (!IS_MAP(value))
+        {
+            vm_error(vm, "style must be a map.");
+            return TRUE;
+        }
+        if (!_plot_validateStyle(vm, value))
+            return TRUE;
+        ctx->style = value;
+        ctx->plot_style_seen = NULL;
+        ctx->plot_subplots_cleared = FALSE;
+        return TRUE;
+    }
 
     if (strcmp(name, "width") == 0 ||
         strcmp(name, "height") == 0)

@@ -1,0 +1,60 @@
+import draw
+import plot3d.{chart, subplot, surface, mesh, 
+        wireframe, scatter, view, show}
+import math.{sin, cos, sqrt}
+import tensor:t
+
+ctx = draw.canvas(1100, 800, "3D Plot Examples")
+
+x = t.arange(-10, 11).reshape((1, -1))   // (1, 21)
+y = t.arange(-10, 11).reshape((-1, 1))   // (21, 1)
+
+z = sin(sqrt(x**2 + y**2) / 2)
+
+
+plots = []
+
+fun add_plot(title_text, index_) {
+    p = chart(ctx, title=title_text)
+    subplot(p, 2, 2, index_)
+    push(plots, p) // plots += p
+    return p
+}
+
+// Surface
+a = add_plot("Surface", 1)
+surface(a, z, cmap="viridis", colorbar=true)
+
+// Mesh
+b = add_plot("Mesh, two colors", 2)
+mesh(b, z, color=0x2563eb,
+            high_color=0xdc2626, width=2, colorbar=true)
+
+// Wireframe
+c = add_plot("Wireframe, no grid", 3)
+wireframe(c, z, color=0x16a34a, width=1)
+
+// Scatter
+d = add_plot("Scatter", 4)
+
+angles = [i / 4 : i in 0..50]
+
+scatter(
+    d,
+    [cos(v) : v in angles],
+    [sin(v) : v in angles],
+    angles,
+    color=0x7c3aed,
+    size=6,
+    alpha=0.7
+)
+
+view(d, azimuth=-35, elevation=20)
+
+// Render
+draw.animate(ctx, () -> {
+    for p in plots 
+        show(p)
+})
+
+draw.run(ctx)

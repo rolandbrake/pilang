@@ -29,6 +29,8 @@ ctx.run()
 The original `plot.method(chart, ...)` and `draw.method(ctx, ...)` forms are
 still accepted. Chart series, labels, display options, layout, and `show()`
 return the chart; methods with a meaningful result are chain terminators.
+For shared plot background, grid, axis, text, and font settings, see
+[`draw.canvas(..., style=...)`](draw.md).
 
 ## Tensor inputs and plot options
 

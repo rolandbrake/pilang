@@ -41,8 +41,6 @@
 
 static const int PLOT3D_MARGIN = 18;
 static const int PLOT3D_X_AXIS = 0x222222;
-static const int PLOT3D_Y_AXIS = 0x222222;
-static const int PLOT3D_Z_AXIS = 0x222222;
 static const int PLOT3D_GRID = 0xe2e2e2;
 static const int PLOT3D_TEXT = 0x111111;
 static const double PLOT3D_DATA_INSET = 0.86;
@@ -56,7 +54,7 @@ static void _set_drawColor(SDL_Renderer *r, int rgb, Uint8 a)
                            a);
 }
 
-static TTF_Font *_get_openFont(int size)
+static TTF_Font *_get_openFont(PiContext *ctx, int size)
 {
     static int ttf_ready = 0;
 
@@ -68,7 +66,7 @@ static TTF_Font *_get_openFont(int size)
             return NULL;
     }
 
-    return pi_openDefaultFont(size);
+    return _plot_styleFont(ctx->vm, ctx, size);
 }
 
 static void _draw_TextAngle(SDL_Renderer *r, TTF_Font *font, const char *text,
@@ -861,12 +859,12 @@ static void _draw_AxisGrid(SDL_Renderer *r, PiChart3D *chart,
     Point2D yz_c = _project_data(proj, data, data->xmax, data->ymax, data->zmax);
     Point2D yz_d = _project_data(proj, data, data->xmax, data->ymin, data->zmax);
 
-    _set_drawColor(r, 0xf2f2f2, 255);
+    _set_drawColor(r, _plot_styleInt(chart->ctx, "plot_background", 0xf2f2f2), 255);
     _fill_quad(r, xy_a, xy_b, xy_c, xy_d);
     _fill_quad(r, xz_a, xz_b, xz_c, xz_d);
     _fill_quad(r, yz_a, yz_b, yz_c, yz_d);
 
-    _set_drawColor(r, PLOT3D_GRID, 255);
+    _set_drawColor(r, _plot_styleInt(chart->ctx, "grid_color", PLOT3D_GRID), 255);
 
     for (int i = 0; i <= tick_count; i++)
     {
@@ -921,7 +919,7 @@ static void _draw_AxisPlain(SDL_Renderer *r, Point2D a, Point2D b, int color)
 
 static void _draw_AxisTickLabel(SDL_Renderer *r, TTF_Font *font,
                                 Point2D p, double nx, double ny,
-                                const char *text, int color)
+                                const char *text, int color, int text_color)
 {
     /*
         nx, ny is a fixed, pre-computed outward screen-space direction for
@@ -942,7 +940,7 @@ static void _draw_AxisTickLabel(SDL_Renderer *r, TTF_Font *font,
     {
         int lx = (int)lrint(p.x + nx * 18.0);
         int ly = (int)lrint(p.y + ny * 18.0);
-        _draw_TextAt(r, font, text, lx, ly, color, 1, 1);
+        _draw_TextAt(r, font, text, lx, ly, text_color, 1, 1);
     }
 }
 
@@ -973,9 +971,11 @@ static void _draw_AxesTicksLabels(SDL_Renderer *r, TTF_Font *font,
 
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
 
-    _draw_AxisPlain(r, X0, X, PLOT3D_X_AXIS);
-    _draw_AxisPlain(r, O, Y, PLOT3D_Y_AXIS);
-    _draw_AxisPlain(r, O, Z, PLOT3D_Z_AXIS);
+    int axis_color = _plot_styleInt(chart->ctx, "axis_color", PLOT3D_X_AXIS);
+    int text_color = _plot_styleInt(chart->ctx, "text_color", PLOT3D_X_AXIS);
+    _draw_AxisPlain(r, X0, X, axis_color);
+    _draw_AxisPlain(r, O, Y, axis_color);
+    _draw_AxisPlain(r, O, Z, axis_color);
 
     /*
         Fixed outward directions, derived from the screen-space center of
@@ -1054,17 +1054,17 @@ static void _draw_AxesTicksLabels(SDL_Renderer *r, TTF_Font *font,
         double xv = data->xmin + (data->xmax - data->xmin) * t;
         Point2D px = _project_data(proj, data, xv, data->ymax, data->zmin);
         _format_tick(label, sizeof(label), xv);
-        _draw_AxisTickLabel(r, font, px, xnx, xny, label, PLOT3D_X_AXIS);
+        _draw_AxisTickLabel(r, font, px, xnx, xny, label, axis_color, text_color);
 
         double yv = data->ymin + (data->ymax - data->ymin) * t;
         Point2D py = _project_data(proj, data, data->xmin, yv, data->zmin);
         _format_tick(label, sizeof(label), yv);
-        _draw_AxisTickLabel(r, font, py, ynx, yny, label, PLOT3D_Y_AXIS);
+        _draw_AxisTickLabel(r, font, py, ynx, yny, label, axis_color, text_color);
 
         double zv = data->zmin + (data->zmax - data->zmin) * t;
         Point2D pz = _project_data(proj, data, data->xmin, data->ymin, zv);
         _format_tick(label, sizeof(label), zv);
-        _draw_AxisTickLabel(r, font, pz, znx, zny, label, PLOT3D_Z_AXIS);
+        _draw_AxisTickLabel(r, font, pz, znx, zny, label, axis_color, text_color);
     }
 
     if (font)
@@ -1087,17 +1087,17 @@ static void _draw_AxesTicksLabels(SDL_Renderer *r, TTF_Font *font,
         _draw_TextAt(r, font, xl,
                      (int)lrint(Xm.x + xnx * 40.0),
                      (int)lrint(Xm.y + xny * 40.0),
-                     PLOT3D_X_AXIS, 1, 1);
+                     text_color, 1, 1);
 
         _draw_TextAt(r, font, yl,
                      (int)lrint(Ym.x + ynx * 40.0),
                      (int)lrint(Ym.y + yny * 40.0),
-                     PLOT3D_Y_AXIS, 1, 1);
+                     text_color, 1, 1);
 
         _draw_TextAngle(r, font, zl,
                         (int)lrint(Zm.x + znx * 46.0),
                         (int)lrint(Zm.y + zny * 46.0),
-                        PLOT3D_Z_AXIS, 1, 1, -90.0);
+                        text_color, 1, 1, -90.0);
     }
 
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
@@ -1175,13 +1175,13 @@ static int _heatmap_StyleColor(Plot3DSeriesStyle *style, double t)
     return _heat_color(style->cmap, t);
 }
 
-static void _draw_colorbar(SDL_Renderer *r, SurfaceData *data, Plot3DSeriesStyle *style)
+static void _draw_colorbar(SDL_Renderer *r, PiContext *ctx, SurfaceData *data, Plot3DSeriesStyle *style)
 {
     SDL_Rect view;
     SDL_RenderGetViewport(r, &view); /* stays inside the subplot cell */
 
     int height = (int)lrint(view.h * 0.55);
-    _plot_colorbar(r, view.w - PLOT_COLORBAR_SPACE, (view.h - height) / 2, height,
+    _plot_colorbar(r, ctx, view.w - PLOT_COLORBAR_SPACE, (view.h - height) / 2, height,
                    data->zmin, data->zmax, style->cmap,
                    style->custom_heatmap ? style->low_color : -1,
                    style->custom_heatmap ? style->high_color : -1,
@@ -1681,7 +1681,7 @@ static void _draw_SurfaceLike(SDL_Renderer *r, TTF_Font *font,
     _draw_AxesTicksLabels(r, font, chart, proj, &data);
 
     if (style.show_colorbar && mode != 2)
-        _draw_colorbar(r, &data, &style);
+        _draw_colorbar(r, chart->ctx, &data, &style);
 }
 
 /*
@@ -1772,6 +1772,9 @@ static void _plot3d_render(PiChart3D *chart, int present)
     if (!ctx || !r || ctx->width <= 0 || ctx->height <= 0)
         return;
 
+    if (!_plot_validateStyle(ctx->vm, ctx->style))
+        return;
+
     SDL_Rect old_viewport;
     SDL_RenderGetViewport(r, &old_viewport);
 
@@ -1787,7 +1790,7 @@ static void _plot3d_render(PiChart3D *chart, int present)
     if (is_subplot && chart->subplot_index == 1)
     {
         SDL_RenderSetViewport(r, NULL);
-        SDL_SetRenderDrawColor(r, 255, 255, 255, 255);
+        _set_drawColor(r, _plot_styleInt(ctx, "background", 0xffffff), 255);
         SDL_RenderClear(r);
     }
 
@@ -1796,7 +1799,7 @@ static void _plot3d_render(PiChart3D *chart, int present)
     int W = viewport.w;
     int H = viewport.h;
 
-    SDL_SetRenderDrawColor(r, 255, 255, 255, 255);
+    _set_drawColor(r, _plot_styleInt(ctx, "background", 0xffffff), 255);
     if (is_subplot)
     {
         SDL_Rect clear_rect = {0, 0, W, H};
@@ -1835,7 +1838,7 @@ static void _plot3d_render(PiChart3D *chart, int present)
     Projector3D projector = _make_projector(chart, plot);
     int tick_size = _clamp_int(min_side / 34, 8, 11);
     int title_size = _clamp_int(min_side / 22, 11, 18);
-    TTF_Font *tick_font = _get_openFont(tick_size);
+    TTF_Font *tick_font = _get_openFont(ctx, tick_size);
 
     int has_scatter = 0;
     for (int si = 0; si < LIST_SIZE(chart->series); si++)
@@ -1867,9 +1870,9 @@ static void _plot3d_render(PiChart3D *chart, int present)
     if (has_scatter)
         _draw_AllScatter3d(r, tick_font, chart, &projector);
 
-    TTF_Font *title_font = _get_openFont(title_size);
+    TTF_Font *title_font = _get_openFont(ctx, title_size);
     if (chart->title && title_font)
-        _draw_TextAt(r, title_font, chart->title, W / 2, margin > 36 ? 24 : 12, PLOT3D_TEXT, 1, 1);
+        _draw_TextAt(r, title_font, chart->title, W / 2, margin > 36 ? 24 : 12, _plot_styleInt(ctx, "text_color", PLOT3D_TEXT), 1, 1);
 
     if (title_font)
         TTF_CloseFont(title_font);

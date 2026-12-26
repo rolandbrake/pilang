@@ -35,6 +35,8 @@ ctx.run()
 `ctx.chart()` creates a 3D chart when using the plot3d fluent API. The legacy
 `plot3d.chart(ctx)` and `plot3d.method(chart, ...)` forms remain valid.
 Series, labels, view options, subplots, and `show()` return the chart.
+Charts on a canvas also share its [`style` map](draw.md), including background,
+grid, axis, text, and font settings.
 
 ## Chart Lifecycle
 

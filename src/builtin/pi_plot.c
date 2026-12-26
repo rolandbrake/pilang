@@ -15,7 +15,7 @@
 #include "pi_builtin.h"
 #include "pi_kwargs.h"
 
-static TTF_Font *_get_openFont(int size)
+static TTF_Font *_get_openFont(VM *vm, PiContext *ctx, int size)
 {
     static int ttf_ready;
     if (!ttf_ready)
@@ -25,7 +25,7 @@ static TTF_Font *_get_openFont(int size)
         else
             return NULL;
     }
-    return pi_openDefaultFont(size);
+    return _plot_styleFont(vm, ctx, size);
 }
 
 static void _set_drawColor(SDL_Renderer *r, int rgb, Uint8 a)
@@ -526,7 +526,7 @@ static void _draw_axisTicks(SDL_Renderer *r, PiChart *chart, TTF_Font *font, int
     if (!font)
         return;
 
-    _set_drawColor(r, 0x000000, 255);
+    _set_drawColor(r, _plot_styleInt(chart->ctx, "axis_color", 0x000000), 255);
 
     int x_ticks = _adaptive_tickCount(W - xmargin - ymargin);
     int y_ticks = _adaptive_tickCount(H - 2 * ymargin);
@@ -546,7 +546,7 @@ static void _draw_axisTicks(SDL_Renderer *r, PiChart *chart, TTF_Font *font, int
         _format_axisLabel(label, sizeof(label), x_val);
         int tw, th;
         _measure_text(font, label, TEXT_BOLD, &tw, &th);
-        _draw_text(r, font, label, px - tw / 2, py0 + label_gap, 0x555555, TEXT_BOLD);
+        _draw_text(r, font, label, px - tw / 2, py0 + label_gap, _plot_styleInt(chart->ctx, "text_color", 0x555555), TEXT_BOLD);
     }
 
     for (int i = 0; i <= y_ticks; i++)
@@ -562,7 +562,7 @@ static void _draw_axisTicks(SDL_Renderer *r, PiChart *chart, TTF_Font *font, int
         _format_axisLabel(label, sizeof(label), y_val);
         int tw, th;
         _measure_text(font, label, TEXT_BOLD, &tw, &th);
-        _draw_text(r, font, label, px0 - tw - y_label_gap, py, 0x555555, TEXT_CENTER_Y | TEXT_BOLD);
+        _draw_text(r, font, label, px0 - tw - y_label_gap, py, _plot_styleInt(chart->ctx, "text_color", 0x555555), TEXT_CENTER_Y | TEXT_BOLD);
     }
 }
 
@@ -1408,10 +1408,10 @@ static void _draw_legend(DrawContext *dc, List *items,
         legend_y_pos = border_bottom - legend_height - 10;
 
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-    _set_drawColor(r, 0xffffff, 220);
+    _set_drawColor(r, _plot_styleInt(dc->chart->ctx, "plot_background", 0xffffff), 220);
     SDL_Rect legend_bg = {legend_x_pos, legend_y_pos, legend_width, legend_height};
     SDL_RenderFillRect(r, &legend_bg);
-    _set_drawColor(r, 0x000000, 255);
+    _set_drawColor(r, _plot_styleInt(dc->chart->ctx, "axis_color", 0x000000), 255);
     SDL_RenderDrawRect(r, &legend_bg);
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
 
@@ -1430,7 +1430,7 @@ static void _draw_legend(DrawContext *dc, List *items,
         SDL_RenderDrawRect(r, &sq);
         if (legend_font)
             _draw_text(r, legend_font, AS_CSTRING(*lv),
-                       legend_x_pos + pad + swatch_size + swatch_gap, row_y + row_height / 2, 0x333333, TEXT_CENTER_Y);
+                       legend_x_pos + pad + swatch_size + swatch_gap, row_y + row_height / 2, _plot_styleInt(dc->chart->ctx, "text_color", 0x333333), TEXT_CENTER_Y);
     }
 }
 
@@ -1832,7 +1832,7 @@ static void _draw_heatmap(DrawContext *dc, List *items,
     }
 
     if (_opt(&o, OPT_COLORBAR, 1) != 0.0)
-        _plot_colorbar(dc->r, border_right + 14, border_top, border_bottom - border_top,
+        _plot_colorbar(dc->r, dc->chart->ctx, border_right + 14, border_top, border_bottom - border_top,
                        zmin, zmax, cmap, -1, -1, o.label, dc->W - 2);
 }
 
@@ -1922,7 +1922,7 @@ static void _draw_imshowTensor2D(DrawContext *dc, PiTensor *M, const PlotOpts *o
     }
 
     if (_opt(o, OPT_COLORBAR, 0) != 0.0)
-        _plot_colorbar(dc->r, start_x + width + 14, start_y, height,
+        _plot_colorbar(dc->r, dc->chart->ctx, start_x + width + 14, start_y, height,
                        zmin, zmax, cmap, -1, -1, o->label, dc->W - 2);
 }
 
@@ -2022,7 +2022,7 @@ static void _draw_imshow(DrawContext *dc, List *items,
         _draw_imshowImage(dc, AS_IMAGE(*mv), start_x, start_y, width, height);
 }
 
-static void _draw_gridAxisTicks(SDL_Renderer *r, TTF_Font *font,
+static void _draw_gridAxisTicks(SDL_Renderer *r, TTF_Font *font, PiContext *ctx,
                                 int border_left, int border_top,
                                 int border_right, int border_bottom,
                                 int rows, int cols,
@@ -2044,7 +2044,7 @@ static void _draw_gridAxisTicks(SDL_Renderer *r, TTF_Font *font,
     if (y_step < 1)
         y_step = 1;
 
-    _set_drawColor(r, 0xffffff, 255);
+    _set_drawColor(r, _plot_styleInt(ctx, "background", 0xffffff), 255);
     SDL_Rect bottom_band = {
         border_left - 1,
         border_bottom + 1,
@@ -2060,7 +2060,7 @@ static void _draw_gridAxisTicks(SDL_Renderer *r, TTF_Font *font,
     if (left_band.w > 0)
         SDL_RenderFillRect(r, &left_band);
 
-    _set_drawColor(r, 0x333333, 255);
+    _set_drawColor(r, _plot_styleInt(ctx, "axis_color", 0x333333), 255);
 
     for (int col = 0; col < cols; col += x_step)
     {
@@ -2078,7 +2078,7 @@ static void _draw_gridAxisTicks(SDL_Renderer *r, TTF_Font *font,
                 lx = border_left;
             if (lx + tw > border_right)
                 lx = border_right - tw;
-            _draw_text(r, font, label, lx, border_bottom + 8, 0x111111, TEXT_NONE);
+            _draw_text(r, font, label, lx, border_bottom + 8, _plot_styleInt(ctx, "text_color", 0x111111), TEXT_NONE);
         }
     }
 
@@ -2098,7 +2098,7 @@ static void _draw_gridAxisTicks(SDL_Renderer *r, TTF_Font *font,
                 lx = border_left;
             if (lx + tw > border_right)
                 lx = border_right - tw;
-            _draw_text(r, font, label, lx, border_bottom + 8, 0x111111, TEXT_NONE);
+            _draw_text(r, font, label, lx, border_bottom + 8, _plot_styleInt(ctx, "text_color", 0x111111), TEXT_NONE);
         }
     }
 
@@ -2116,7 +2116,7 @@ static void _draw_gridAxisTicks(SDL_Renderer *r, TTF_Font *font,
             int lx = border_left - tw - 9;
             if (lx < 2)
                 lx = 2;
-            _draw_text(r, font, label, lx, y, 0x111111, TEXT_CENTER_Y);
+            _draw_text(r, font, label, lx, y, _plot_styleInt(ctx, "text_color", 0x111111), TEXT_CENTER_Y);
         }
     }
 
@@ -2134,7 +2134,7 @@ static void _draw_gridAxisTicks(SDL_Renderer *r, TTF_Font *font,
             int lx = border_left - tw - 9;
             if (lx < 2)
                 lx = 2;
-            _draw_text(r, font, label, lx, y, 0x111111, TEXT_CENTER_Y);
+            _draw_text(r, font, label, lx, y, _plot_styleInt(ctx, "text_color", 0x111111), TEXT_CENTER_Y);
         }
     }
 }
@@ -2529,6 +2529,17 @@ Value pt_show(VM *vm, int argc, Value *argv)
     if (!ctx || !r || ctx->width <= 0 || ctx->height <= 0)
         return NIL_VAL;
 
+    if (!_plot_validateStyle(vm, ctx->style))
+        return NIL_VAL;
+    PiMap *style_map = IS_MAP(ctx->style) ? AS_MAP(ctx->style) : NULL;
+    uint64_t style_version = style_map ? style_map->table->version : 0;
+    if (ctx->plot_style_seen != style_map || ctx->plot_style_version != style_version)
+    {
+        ctx->plot_subplots_cleared = FALSE;
+        ctx->plot_style_seen = style_map;
+        ctx->plot_style_version = style_version;
+    }
+
     SDL_Rect old_viewport;
     SDL_RenderGetViewport(r, &old_viewport);
 
@@ -2542,7 +2553,7 @@ Value pt_show(VM *vm, int argc, Value *argv)
     if (is_subplot && !ctx->plot_subplots_cleared)
     {
         SDL_RenderSetViewport(r, NULL);
-        SDL_SetRenderDrawColor(r, 255, 255, 255, 255);
+        _set_drawColor(r, _plot_styleInt(ctx, "background", 0xffffff), 255);
         SDL_RenderClear(r);
         ctx->plot_subplots_cleared = TRUE;
     }
@@ -2568,7 +2579,7 @@ Value pt_show(VM *vm, int argc, Value *argv)
 
     _chart_computeBounds(chart);
 
-    SDL_SetRenderDrawColor(r, 255, 255, 255, 255);
+    _set_drawColor(r, _plot_styleInt(ctx, "background", 0xffffff), 255);
     if (is_subplot)
     {
         SDL_Rect clear_rect = {0, 0, W, H};
@@ -2579,17 +2590,17 @@ Value pt_show(VM *vm, int argc, Value *argv)
         SDL_RenderClear(r);
     }
 
-    TTF_Font *title_font = _get_openFont(title_size);
-    TTF_Font *label_font = _get_openFont(label_size);
-    TTF_Font *tick_font = _get_openFont(tick_size);
-    TTF_Font *legend_font = _get_openFont(legend_size);
+    TTF_Font *title_font = _get_openFont(vm, ctx, title_size);
+    TTF_Font *label_font = _get_openFont(vm, ctx, label_size);
+    TTF_Font *tick_font = _get_openFont(vm, ctx, tick_size);
+    TTF_Font *legend_font = _get_openFont(vm, ctx, legend_size);
 
     if (chart->title && title_font)
-        _draw_text(r, title_font, chart->title, W / 2, margin > 48 ? 15 : 6, 0x222222, TEXT_CENTER_X);
+        _draw_text(r, title_font, chart->title, W / 2, margin > 48 ? 15 : 6, _plot_styleInt(ctx, "text_color", 0x222222), TEXT_CENTER_X);
     if (chart->xlabel && label_font)
-        _draw_text(r, label_font, chart->xlabel, W / 2, H - margin + (margin > 48 ? 35 : 22), 0x333333, TEXT_CENTER_X);
+        _draw_text(r, label_font, chart->xlabel, W / 2, H - margin + (margin > 48 ? 35 : 22), _plot_styleInt(ctx, "text_color", 0x333333), TEXT_CENTER_X);
     if (chart->ylabel && label_font)
-        _draw_text(r, label_font, chart->ylabel, left_margin > 70 ? 25 : 12, H / 2, 0x333333, TEXT_VERTICAL | TEXT_CENTER_Y);
+        _draw_text(r, label_font, chart->ylabel, left_margin > 70 ? 25 : 12, H / 2, _plot_styleInt(ctx, "text_color", 0x333333), TEXT_VERTICAL | TEXT_CENTER_Y);
 
     // detect grid plots
     int has_grid_plot = 0;
@@ -2717,13 +2728,13 @@ Value pt_show(VM *vm, int argc, Value *argv)
                             border_bottom - border_top};
 
     // Lightly tint the plot area while keeping labels and margins white.
-    _set_drawColor(r, 0xf7f7f7, 255);
+    _set_drawColor(r, _plot_styleInt(ctx, "plot_background", 0xf7f7f7), 255);
     SDL_RenderFillRect(r, &border_rect);
 
     // Draw border (single rectangle, all sides same thickness)
     if (!has_grid_plot)
     {
-        _set_drawColor(r, 0x333333, 255);
+        _set_drawColor(r, _plot_styleInt(ctx, "axis_color", 0x333333), 255);
         SDL_RenderDrawRect(r, &border_rect);
     }
 
@@ -2751,7 +2762,7 @@ Value pt_show(VM *vm, int argc, Value *argv)
         if (inner_rect.w > 0 && inner_rect.h > 0)
         {
             SDL_RenderSetClipRect(r, &inner_rect);
-            _set_drawColor(r, 0xe0e0e0, 200);
+            _set_drawColor(r, _plot_styleInt(ctx, "grid_color", 0xe0e0e0), 200);
             for (int g = 1; g < 10; g++)
             {
                 double tx = chart->xmin + (chart->xmax - chart->xmin) * g / 10.0;
@@ -2860,11 +2871,11 @@ Value pt_show(VM *vm, int argc, Value *argv)
     {
         if (chart->show_axes)
         {
-            _set_drawColor(r, 0x666666, 255);
+            _set_drawColor(r, _plot_styleInt(ctx, "axis_color", 0x666666), 255);
             SDL_RenderDrawRect(r, &border_rect);
         }
         if (chart->show_ticks)
-            _draw_gridAxisTicks(r, tick_font,
+            _draw_gridAxisTicks(r, tick_font, ctx,
                                 border_left, border_top, border_right, border_bottom,
                                 grid_rows, grid_cols, cell_width, cell_height);
     }

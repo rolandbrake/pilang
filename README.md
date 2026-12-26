@@ -6,7 +6,7 @@
 
 
 <p align="center">
-  A compact language for turning data, math, and ideas into visible experiments.
+  A general-purpose scripting language for numerical and visual programming.
 </p>
 
 <p align="center">
@@ -27,14 +27,23 @@
 
 ## Overview
 
-Pilang is for the moment when an idea is still small enough to explore: shape
-data, run the math, and draw the result without assembling a stack of packages
-first. It is a C-powered scripting language for numerical work, simulations,
-visual experiments, and small interactive programs.
+Pilang is a scripting language written in C, with its own compiler, bytecode
+virtual machine, and garbage collector. It offers functions, closures, classes,
+modules, and rich collections, along with tensors, plotting, and graphics for
+simulations, machine learning experiments, and games.
 
-Tensors, image processing, 2D charts, interactive 3D plots, drawing, and audio
-are available as built-in modules. Pilang runs natively on Windows and Linux,
-with browser builds available through WebAssembly.
+It runs natively on Windows and Linux, and in the browser through WebAssembly.
+
+## Highlights
+
+- **The language:** closures, classes, inheritance, operator hooks, iterators,
+  and modules.
+- **Numerics:** tensors, linear algebra, statistics, random sampling, and
+  neural-network building blocks.
+- **Visuals:** drawing, animation, image filters, 2D and 3D plots, and native
+  3D graphics.
+- **Interactivity:** keyboard and mouse input, audio, and music.
+- **Tooling:** a REPL, bytecode builds, a test suite, and app packaging.
 
 ## Visual Computing
 
@@ -53,7 +62,7 @@ models without leaving Pilang.
 
 Pilang supports small interactive games with drawing, input, images, and audio.
 Build them for the browser with WebAssembly or package them as standalone
-Windows executables. [for ready to run games](https://github.com/rolandbrake/pilang-games).
+Windows executables. Explore [ready-to-run games](https://github.com/rolandbrake/pilang-games).
 
 <p align="center">
   <a href="https://github.com/rolandbrake/pilang-games" target="_blank">
@@ -204,34 +213,23 @@ class Vec2 {
 println(Vec2(2, 3) + Vec2(4, 1))
 ```
 
-### Tensors for Numerical Code
-
-```swift
-import tensor:t
-import tensor.math.{matmult}
-
-x = t.tensor([[1, 2], [3, 4]])
-w = t.eye(2, 2)
-
-println(t.shape(x))
-println(matmult(x, w))
-println(t.mean(x))
-```
-
 ### Plotting and Visualization
 
-Pilang includes native SDL-backed drawing and plotting modules for quick visual feedback while experimenting with numerical code, simulations, and machine-learning examples. The `plot` module covers 2D charts such as loss curves, while `plot3d` supports interactive 3D surface, mesh, and wireframe plots.
+Pilang includes SDL-backed drawing and plotting modules for visual feedback.
+The native `plot` module covers 2D charts, and `plot3d` supports surfaces,
+meshes, wireframes, and scatter plots. Tensor data can be plotted directly.
 
 ```swift
 import draw
 import plot.{chart}
+import tensor:t
 
 ctx = draw.canvas(480, 480, "Plot Example")
 cht = chart(ctx)
 
 
-Xs = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
-Ys = [0.8, 0.6, 0.4, 0.2, 0.1, 0.05, 0.01, 0.005, 0.001, 0.0001]
+Xs = t.arange(0, 10)
+Ys = t.tensor([0.8, 0.6, 0.4, 0.2, 0.1, 0.05, 0.01, 0.005, 0.001, 0.0001])
 
 cht.line(Xs, Ys, draw.COLOR_BLUE)
    .title("Plot Example")
@@ -242,6 +240,28 @@ cht.line(Xs, Ys, draw.COLOR_BLUE)
      
 draw.run(ctx)
 ```
+
+## Tensors
+
+Numeric arrays are part of the language, so the usual operators work on them
+directly, with broadcasting, indexing, and slicing. Use lists for general
+collections and tensors for shaped numerical data.
+
+```swift
+import tensor:t
+
+scores = t.tensor([[1, 4, 9], [16, 25, 36]])
+offset = t.tensor([1, 2, 3])
+
+println(scores + offset)            // broadcasting
+println(t.mean(scores, dim=0))      // column means
+println(scores[:, 1:3])             // slicing
+println(scores @ t.tran(scores))    // matrix multiplication
+```
+
+Full reductions return a scalar tensor; use `t.item(...)` when you need a plain
+number. See the [tensor guide](docs/8.%20Tensors/README.md) and the
+[module reference](docs/9.%20Modules/9.4%20Built-in%20Modules/tensor.md).
 
 ## Install and run
 
@@ -255,7 +275,7 @@ Download the ZIP, extract it, then open PowerShell in the extracted
 
 ```powershell
 .\bin\pilang.exe ver
-.\bin\pilang.exe samples\hello.pi
+.\bin\pilang.exe samples\fibonacci.pi
 ```
 
 ### Linux x64
@@ -264,7 +284,7 @@ Download and extract the `.tar.gz` archive, then run from its `Pilang-v<version>
 
 ```sh
 ./bin/pilang ver
-./bin/pilang samples/hello.pi
+./bin/pilang samples/fibonacci.pi
 ```
 
 Each archive contains the runtime, `resources/`, examples, tests, benchmarks,
@@ -272,31 +292,33 @@ and Python test runners. The runtime is statically linked: no SDL DLLs or
 Linux `.so` files are required or included. Pre-releases contain the newest
 features and are still being tested.
 
-Pilang provides checked-in source-build kits for **Windows x64** and
-**Linux x64**.
-It is designed to make `make release` the only build command after the normal
-Windows compiler tools are installed.
+### Build from source
 
-### Windows
+Pilang includes source-build dependency kits for **Windows x64** and
+**Linux x64**. A C23-capable GCC, GNU Make, and Python are required. Run
+`make build` for the standard optimized build or `make debug` for a debug
+build. `make release` also runs benchmarks for profile-guided optimization.
+
+#### Windows
 
 Use a 64-bit MinGW-w64 environment with GCC and GNU Make installed. Then run:
 
 ```sh
-make release
-./bin/pilang.exe test.pi
+make build
+./bin/pilang.exe samples/fibonacci.pi
 ```
 
 The static headers and libraries are committed under
 [`deps/windows-x64/`](deps/windows-x64/), so no dependency-download step is needed. The output is `bin/pilang.exe` and has no SDL
 DLL dependency.
 
-### Linux
+#### Linux
 
 Install GCC, GNU Make, and `pkg-config`, then run:
 
 ```sh
-make release
-./bin/pilang test.pi
+make build
+./bin/pilang samples/fibonacci.pi
 ```
 
 The static kit is committed under [`deps/linux-x64/`](deps/linux-x64/), so the
@@ -346,9 +368,10 @@ project file:
 ```
 
 This creates `app.px` beside `app.pi`. A `.px` contains Pilang bytecode and is
-run by the Pilang runtime; it is not a standalone Windows `.exe`. When an
-adjacent `.px` is valid, normal source execution uses it automatically and
-rebuilds it when a source module changes. See the
+run by the Pilang runtime; it is not a standalone Windows `.exe`. Normal source
+execution uses a valid adjacent `.px` automatically and falls back to compiling
+the source if the build is missing or stale. Run `pilang build` again to refresh
+the file. See the
 [PX project format](docs/13.%20Advanced%20Topics/13.6-px-file-format.md) for
 details.
 
@@ -366,7 +389,9 @@ Developer helpers:
 ./bin/pilang min test.pi
 ```
 
-`fmt` and `min` rewrite the target file in place and use the JavaScript utilities in `utils/`, so Node.js and the formatter/minifier modules must be available.
+`fmt` and `min` rewrite the target file in place and require `PiForminator.px`
+beside the Pilang executable. See [`utils/`](utils/) for the formatter and
+minifier sources.
 
 ## Browser build
 
@@ -376,7 +401,9 @@ Build the WebAssembly version after installing Emscripten:
 make web
 ```
 
-This writes `pilang.html`, `pilang.js`, and `pilang.wasm` to `bin/`.
+This writes `pilang.html`, `pilang.js`, `pilang.wasm`, and associated assets to
+`bin/`. Browser module availability differs from native builds: for example,
+the native 2D `plot`, `draw3d`, OS, and socket modules are not available there.
 
 Other useful targets:
 
@@ -394,12 +421,13 @@ See [`benchmark/README.md`](benchmark/README.md) for the included workloads and 
 
 ## Project Layout
 
-- `pi_*.c`, `pi_*.h`: core compiler, parser, VM, values, objects, modules, and runtime internals.
+- `src/`: compiler, parser, VM, values, objects, modules, and runtime internals.
 - `src/builtin/`: built-in native modules.
 - `libs/`: Pilang libraries written in `.pi`.
 - `ML/`: numerical and machine-learning experiments written in Pilang.
-- `release/`: local build outputs.
+- `bin/`: local build outputs.
 - `deps/windows-x64/`: checked-in Windows x64 static build dependencies.
+- `deps/linux-x64/`: checked-in Linux x64 static build dependencies.
 - `benchmark/`: end-to-end interpreter benchmark programs.
 - `docs/`: language documentation and reference material.
 - `test/`: examples and regression tests grouped by language area.
@@ -413,7 +441,8 @@ Start with the [documentation index](docs/README.md), then explore:
 - [Data types](docs/3.%20Data%20Types/README.md)
 - [Functions](docs/6.%20Functions/README.md)
 - [Objects and classes](docs/7.%20Objects%20and%20Classes/README.md)
-- [Modules](docs/14.%20Examples/README.md)
+- [Tensors](docs/8.%20Tensors/README.md)
+- [Modules](docs/9.%20Modules/README.md)
 - [Audio](docs/9.%20Modules/9.4%20Built-in%20Modules/audio.md)
 - [2D plotting](docs/9.%20Modules/9.4%20Built-in%20Modules/plot.md)
 - [3D plotting](docs/9.%20Modules/9.4%20Built-in%20Modules/plot3d.md)
@@ -446,5 +475,3 @@ Use it to read docs, browse examples, and try Pilang in the browser.
 ## License
 
 This project is licensed under the terms in [LICENSE](LICENSE).
-
-

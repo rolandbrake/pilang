@@ -543,12 +543,15 @@ Object *new_context(void)
     ctx->userdata = NULL;
     ctx->image_cache = NULL;
     ctx->frame_callback = NEW_NIL();
+    ctx->style = NEW_NIL();
     ctx->vm = NULL;
     ctx->_transform_stack = NULL;
     ctx->font = NULL;
     ctx->clip_rect = (SDL_Rect){0, 0, 0, 0};
     ctx->clip_enabled = FALSE;
     ctx->plot_subplots_cleared = FALSE;
+    ctx->plot_style_seen = NULL;
+    ctx->plot_style_version = 0;
     ctx->plot3d_charts = NULL;
 
     return (Object *)ctx;

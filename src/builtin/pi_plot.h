@@ -15,6 +15,80 @@
 #include "pi_font.h"
 #include "pi_kwargs.h"
 
+/* Plot styles are shared by every chart on a draw context. */
+static inline Value *_plot_styleValue(PiContext *ctx, const char *name)
+{
+    return ctx && IS_MAP(ctx->style) ? _ht_get(AS_MAP(ctx->style)->table, name) : NULL;
+}
+
+static inline bool _plot_validateStyle(VM *vm, Value style)
+{
+    if (IS_NIL(style))
+        return true;
+    if (!IS_MAP(style))
+    {
+        vm_error(vm, "style must be a map.");
+        return false;
+    }
+    HT_Iterator it = _ht_iterator(AS_MAP(style)->table);
+    while (_ht_next(&it))
+    {
+        Value v = *(Value *)it.value;
+        if (!strcmp(it.key, "font"))
+        {
+            if (!IS_STRING(v))
+            {
+                vm_error(vm, "style.font must be a font path string.");
+                return false;
+            }
+        }
+        else if (!strcmp(it.key, "font_size"))
+        {
+            if (!IS_NUM(v) || !isfinite(AS_NUM(v)) || AS_NUM(v) < 1 ||
+                AS_NUM(v) > 256 || floor(AS_NUM(v)) != AS_NUM(v))
+            {
+                vm_error(vm, "style.font_size must be an integer between 1 and 256.");
+                return false;
+            }
+        }
+        else if (!strcmp(it.key, "background") || !strcmp(it.key, "plot_background") ||
+                 !strcmp(it.key, "grid_color") || !strcmp(it.key, "axis_color") ||
+                 !strcmp(it.key, "text_color"))
+        {
+            if (!IS_NUM(v) || !isfinite(AS_NUM(v)) || AS_NUM(v) < 0 ||
+                AS_NUM(v) > 0xffffff || floor(AS_NUM(v)) != AS_NUM(v))
+            {
+                vm_errorf(vm, "style.%s must be an RGB integer from 0x000000 to 0xffffff.", it.key);
+                return false;
+            }
+        }
+        else
+        {
+            vm_errorf(vm, "Unknown style option '%s'.", it.key);
+            return false;
+        }
+    }
+    return true;
+}
+
+static inline int _plot_styleInt(PiContext *ctx, const char *name, int fallback)
+{
+    Value *v = _plot_styleValue(ctx, name);
+    return v ? (int)AS_NUM(*v) : fallback;
+}
+
+static inline TTF_Font *_plot_styleFont(VM *vm, PiContext *ctx, int size)
+{
+    Value *font = _plot_styleValue(ctx, "font");
+    size = _plot_styleInt(ctx, "font_size", size);
+    if (!font)
+        return pi_openDefaultFont(size);
+    TTF_Font *result = TTF_OpenFont(AS_CSTRING(*font), size);
+    if (!result)
+        vm_errorf(vm, "Could not open style font '%s': %s", AS_CSTRING(*font), TTF_GetError());
+    return result;
+}
+
 typedef struct
 {
     SDL_Renderer *r;
@@ -217,9 +291,9 @@ static inline void _cmap_rgb(int cmap, double t, Uint8 *R, Uint8 *G, Uint8 *B)
 }
 
 static inline void _bar_text(SDL_Renderer *r, TTF_Font *font, const char *text,
-                             int x, int y, int center_x, int max_right)
+                             int x, int y, int center_x, int max_right, int color)
 {
-    SDL_Color c = {0x6b, 0x72, 0x80, 255};
+    SDL_Color c = {(color >> 16) & 255, (color >> 8) & 255, color & 255, 255};
     SDL_Surface *s = TTF_RenderUTF8_Blended(font, text, c);
     if (!s)
         return;
@@ -237,7 +311,7 @@ static inline void _bar_text(SDL_Renderer *r, TTF_Font *font, const char *text,
 
 /* Slim rectangular gradient with black border and equally spaced ticks.
    `low`/`high` >= 0 select a two color blend instead of the colormap. */
-static inline void _plot_colorbar(SDL_Renderer *r, int x, int y, int height,
+static inline void _plot_colorbar(SDL_Renderer *r, PiContext *ctx, int x, int y, int height,
                                   double zmin, double zmax, int cmap,
                                   int low, int high, const char *label, int max_right)
 {
@@ -306,11 +380,13 @@ static inline void _plot_colorbar(SDL_Renderer *r, int x, int y, int height,
     }
 
     /* Draw black border. */
-    SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
+    int axis_color = _plot_styleInt(ctx, "axis_color", 0x000000);
+    int text_color = _plot_styleInt(ctx, "text_color", 0x6b7280);
+    SDL_SetRenderDrawColor(r, (axis_color >> 16) & 255, (axis_color >> 8) & 255, axis_color & 255, 255);
     SDL_Rect border = {x - 1, y - 1, w + 2, height + 2};
     SDL_RenderDrawRect(r, &border);
 
-    TTF_Font *font = pi_openDefaultFont(10);
+    TTF_Font *font = _plot_styleFont(ctx->vm, ctx, 10);
 
     /* Draw equally spaced ticks, including both endpoints. */
     for (int i = 0; i <= intervals; i++)
@@ -320,7 +396,7 @@ static inline void _plot_colorbar(SDL_Renderer *r, int x, int y, int height,
 
         int ty = y - 1 + (int)lrint(t * (height + 1));
 
-        SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
+        SDL_SetRenderDrawColor(r, (axis_color >> 16) & 255, (axis_color >> 8) & 255, axis_color & 255, 255);
         SDL_RenderDrawLine(r, x + w, ty, x + w + tick_length, ty);
 
         if (font)
@@ -328,14 +404,14 @@ static inline void _plot_colorbar(SDL_Renderer *r, int x, int y, int height,
             char text[32];
             snprintf(text, sizeof(text), "%.4g", value);
             _bar_text(r, font, text, x + w + tick_length + tick_gap,
-                      ty, 0, max_right);
+                      ty, 0, max_right, text_color);
         }
     }
 
     if (font)
     {
         if (label && label[0])
-            _bar_text(r, font, label, x + w / 2, y - 12, 1, max_right);
+            _bar_text(r, font, label, x + w / 2, y - 12, 1, max_right, text_color);
 
         TTF_CloseFont(font);
     }
