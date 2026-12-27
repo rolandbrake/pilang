@@ -1236,7 +1236,7 @@ void dis(Compiler *comp)
             case OP_COMP_APPEND:
             case OP_MAP_EXTEND:
             case OP_LIST_EXTEND:
-                snprintf(line_buf, sizeof(line_buf), "%-4d: %-15s %-5d      ",
+                snprintf(line_buf, sizeof(line_buf), "%-4d: %-18s %-5d      ",
                          line++, op_names[opcode], operands[0]);
                 line++;
                 pc++;
@@ -1252,8 +1252,8 @@ void dis(Compiler *comp)
                 int target = instr->offset + offset;
 
                 snprintf(line_buf, sizeof(line_buf),
-                         offset < 0 ? "%-4d: %-14s %-6d       [<< %-3d]\n"
-                                    : "%-4d: %-14s %-6d       [>> %-3d]\n",
+                         offset < 0 ? "%-4d: %-18s %-6d       [<< %-3d]\n"
+                                    : "%-4d: %-18s %-6d       [>> %-3d]\n",
                          line++, op_names[opcode], offset, target);
                 line += 2;
                 pc += 2;
@@ -1271,14 +1271,14 @@ void dis(Compiler *comp)
             case OP_SET_MEMBER:
             case OP_GET_SLOT:
             case OP_SET_SLOT:
-                snprintf(line_buf, sizeof(line_buf), "%-4d: %-15s %-5d      ",
+                snprintf(line_buf, sizeof(line_buf), "%-4d: %-18s %-5d      ",
                          line++, op_names[opcode], (int16_t)((operands[0] << 8) | operands[1]));
                 line += 2;
                 pc += 2;
                 break;
 
             case OP_PUSH_CLASS:
-                snprintf(line_buf, sizeof(line_buf), "%-4d: %-15s members=%d fields=%d",
+                snprintf(line_buf, sizeof(line_buf), "%-4d: %-18s members=%d fields=%d",
                          line++, op_names[opcode],
                          (operands[0] << 8) | operands[1],
                          (operands[2] << 8) | operands[3]);
@@ -1291,7 +1291,7 @@ void dis(Compiler *comp)
                 int constant = (operands[0] << 8) | operands[1];
                 int offset = (int16_t)((operands[2] << 8) | operands[3]);
                 int target = instr->offset + 1 + offset;
-                snprintf(line_buf, sizeof(line_buf), "%-4d: %-15s %-5d %-5d [>> %d]",
+                snprintf(line_buf, sizeof(line_buf), "%-4d: %-18s %-5d %-5d [>> %d]",
                          line++, op_names[opcode], constant, offset, target);
                 line += 4;
                 pc += 4;
@@ -1299,19 +1299,19 @@ void dis(Compiler *comp)
             }
 
             case OP_COMP_END:
-                snprintf(line_buf, sizeof(line_buf), "%-4d: %-15s",
+                snprintf(line_buf, sizeof(line_buf), "%-4d: %-18s",
                          line++, op_names[opcode]);
                 break;
 
             case OP_PUSH_CLOSURE:
-                snprintf(line_buf, sizeof(line_buf), "%-4d: %-15s %-5d %-5d",
+                snprintf(line_buf, sizeof(line_buf), "%-4d: %-18s %-5d %-5d",
                          line++, op_names[opcode], operands[0], operands[1]);
                 line += 2;
                 pc += 2;
                 break;
 
             default:
-                snprintf(line_buf, sizeof(line_buf), "%-4d: %-15s",
+                snprintf(line_buf, sizeof(line_buf), "%-4d: %-18s",
                          line++, op_names[opcode]);
                 break;
             }
@@ -1342,9 +1342,9 @@ void dis(Compiler *comp)
             case OP_MAP_EXTEND:
             case OP_LIST_EXTEND:
                 snprintf(line_buf, sizeof(line_buf),
-                         "\033[38;2;107;107;107m%-4d\033[0m: "
-                         "\033[38;2;139;0;0m%-15s\033[0m "
-                         "\033[38;2;184;134;11m%-5d      \033[0m",
+                         PI_COLOR_INFO "%-4d" PI_COLOR_RESET ": "
+                         PI_COLOR_ERROR "%-18s" PI_COLOR_RESET " "
+                         PI_COLOR_WARNING "%-5d      " PI_COLOR_RESET,
                          line++, op_names[opcode], operands[0]);
                 line++;
                 pc++;
@@ -1361,10 +1361,10 @@ void dis(Compiler *comp)
 
                 snprintf(line_buf, sizeof(line_buf),
                          offset < 0
-                             ? "\033[38;2;107;107;107m%-4d\033[0m: \033[38;2;139;0;0m%-14s\033[0m "
-                               "\033[38;2;184;134;11m%-6d       \033[0m\033[38;2;34;139;34m[<< %-3d]\033[0m\n"
-                             : "\033[38;2;107;107;107m%-4d\033[0m: \033[38;2;139;0;0m%-14s\033[0m "
-                               "\033[38;2;184;134;11m%-6d       \033[0m\033[38;2;34;139;34m[>> %-3d]\033[0m\n",
+                             ? PI_COLOR_INFO "%-4d" PI_COLOR_RESET ": " PI_COLOR_ERROR "%-18s" PI_COLOR_RESET " "
+                               PI_COLOR_WARNING "%-6d       " PI_COLOR_RESET PI_COLOR_SUCCESS "[<< %-3d]" PI_COLOR_RESET "\n"
+                             : PI_COLOR_INFO "%-4d" PI_COLOR_RESET ": " PI_COLOR_ERROR "%-18s" PI_COLOR_RESET " "
+                               PI_COLOR_WARNING "%-6d       " PI_COLOR_RESET PI_COLOR_SUCCESS "[>> %-3d]" PI_COLOR_RESET "\n",
                          line++, op_names[opcode], offset, target);
                 line += 2;
                 pc += 2;
@@ -1383,9 +1383,9 @@ void dis(Compiler *comp)
             case OP_GET_SLOT:
             case OP_SET_SLOT:
                 snprintf(line_buf, sizeof(line_buf),
-                         "\033[38;2;107;107;107m%-4d\033[0m: "
-                         "\033[38;2;139;0;0m%-15s\033[0m "
-                         "\033[38;2;184;134;11m%-5d      \033[0m",
+                         PI_COLOR_INFO "%-4d" PI_COLOR_RESET ": "
+                         PI_COLOR_ERROR "%-18s" PI_COLOR_RESET " "
+                         PI_COLOR_WARNING "%-5d      " PI_COLOR_RESET,
                          line++, op_names[opcode], (int16_t)((operands[0] << 8) | operands[1]));
                 line += 2;
                 pc += 2;
@@ -1393,9 +1393,9 @@ void dis(Compiler *comp)
 
             case OP_PUSH_CLASS:
                 snprintf(line_buf, sizeof(line_buf),
-                         "\033[38;2;107;107;107m%-4d\033[0m: "
-                         "\033[38;2;139;0;0m%-15s\033[0m "
-                         "\033[38;2;184;134;11mmembers=%d fields=%d\033[0m",
+                         PI_COLOR_INFO "%-4d" PI_COLOR_RESET ": "
+                         PI_COLOR_ERROR "%-18s" PI_COLOR_RESET " "
+                         PI_COLOR_WARNING "members=%d fields=%d" PI_COLOR_RESET,
                          line++, op_names[opcode],
                          (operands[0] << 8) | operands[1],
                          (operands[2] << 8) | operands[3]);
@@ -1409,9 +1409,9 @@ void dis(Compiler *comp)
                 int offset = (int16_t)((operands[2] << 8) | operands[3]);
                 int target = instr->offset + 1 + offset;
                 snprintf(line_buf, sizeof(line_buf),
-                         "\033[38;2;107;107;107m%-4d\033[0m: "
-                         "\033[38;2;139;0;0m%-15s\033[0m "
-                         "\033[38;2;184;134;11m%-5d %-5d [>> %d]\033[0m",
+                         PI_COLOR_INFO "%-4d" PI_COLOR_RESET ": "
+                         PI_COLOR_ERROR "%-18s" PI_COLOR_RESET " "
+                         PI_COLOR_WARNING "%-5d %-5d [>> %d]" PI_COLOR_RESET,
                          line++, op_names[opcode], constant, offset, target);
                 line += 4;
                 pc += 4;
@@ -1420,16 +1420,16 @@ void dis(Compiler *comp)
 
             case OP_COMP_END:
                 snprintf(line_buf, sizeof(line_buf),
-                         "\033[38;2;107;107;107m%-4d\033[0m: "
-                         "\033[38;2;139;0;0m%-15s\033[0m",
+                         PI_COLOR_INFO "%-4d" PI_COLOR_RESET ": "
+                         PI_COLOR_ERROR "%-18s" PI_COLOR_RESET,
                          line++, op_names[opcode]);
                 break;
 
             case OP_PUSH_CLOSURE:
                 snprintf(line_buf, sizeof(line_buf),
-                         "\033[38;2;107;107;107m%-4d\033[0m: "
-                         "\033[38;2;139;0;0m%-15s\033[0m "
-                         "\033[38;2;184;134;11m%-5d %-5d\033[0m",
+                         PI_COLOR_INFO "%-4d" PI_COLOR_RESET ": "
+                         PI_COLOR_ERROR "%-18s" PI_COLOR_RESET " "
+                         PI_COLOR_WARNING "%-5d %-5d" PI_COLOR_RESET,
                          line++, op_names[opcode], operands[0], operands[1]);
                 line += 2;
                 pc += 2;
@@ -1437,8 +1437,8 @@ void dis(Compiler *comp)
 
             default:
                 snprintf(line_buf, sizeof(line_buf),
-                         "\033[38;2;107;107;107m%-4d\033[0m: "
-                         "\033[38;2;139;0;0m%-15s\033[0m",
+                         PI_COLOR_INFO "%-4d" PI_COLOR_RESET ": "
+                         PI_COLOR_ERROR "%-18s" PI_COLOR_RESET,
                          line++, op_names[opcode]);
                 break;
             }
@@ -1456,9 +1456,9 @@ void dis(Compiler *comp)
                     strcat(line_buf, short_descr);
                     strcat(line_buf, "...]\n");
 #else
-                    strcat(line_buf, " \033[38;2;34;139;34m[");
+                    strcat(line_buf, " " PI_COLOR_SUCCESS "[");
                     strcat(line_buf, short_descr);
-                    strcat(line_buf, "...]\033[0m\n");
+                    strcat(line_buf, "...]" PI_COLOR_RESET "\n");
 #endif
                 }
                 else
@@ -1468,9 +1468,9 @@ void dis(Compiler *comp)
                     strcat(line_buf, descr);
                     strcat(line_buf, "]\n");
 #else
-                    strcat(line_buf, " \033[38;2;34;139;34m[");
+                    strcat(line_buf, " " PI_COLOR_SUCCESS "[");
                     strcat(line_buf, descr);
-                    strcat(line_buf, "]\033[0m\n");
+                    strcat(line_buf, "]" PI_COLOR_RESET "\n");
 #endif
                 }
             }
