@@ -635,16 +635,18 @@ static void _chart_computeBounds(PiChart *c)
     }
 }
 
-static void _format_axisLabel(char *buffer, size_t size, double value)
+static void _format_axisLabel(char *buffer, size_t size, double value, double step)
 {
-    const double eps = 1e-14;
-    if (fabs(value) < eps)
+    if (value == 0.0 || fabs(value) < fabs(step) * 1e-8)
     {
         snprintf(buffer, size, "0");
         return;
     }
 
-    snprintf(buffer, size, "%.5g", value);
+    int precision = 4;
+    if (step != 0.0 && isfinite(step) && isfinite(value) && value != 0.0)
+        precision = _clamp_int((int)ceil(log10(fabs(value)) - log10(fabs(step))) + 2, 4, 15);
+    snprintf(buffer, size, "%.*g", precision, value);
 }
 
 static int _adaptive_tickCount(int plot_span)
@@ -670,6 +672,7 @@ static void _draw_axisTicks(SDL_Renderer *r, PiChart *chart, TTF_Font *font, int
     int label_gap = ymargin < 56 ? 5 : 8;
     int y_label_gap = xmargin < 70 ? 8 : 16;
 
+    int last_x_right = -8;
     for (int i = 0; i <= x_ticks; i++)
     {
         double t = (double)i / x_ticks;
@@ -680,12 +683,18 @@ static void _draw_axisTicks(SDL_Renderer *r, PiChart *chart, TTF_Font *font, int
         _clipped_line(r, px, py0, px, py0 + 6);
 
         char label[32];
-        _format_axisLabel(label, sizeof(label), x_val);
+        _format_axisLabel(label, sizeof(label), x_val, (chart->xmax - chart->xmin) / x_ticks);
         int tw, th;
         _measure_text(font, label, TEXT_BOLD, &tw, &th);
-        _draw_text(r, font, label, px - tw / 2, py0 + label_gap, _plot_styleInt(chart->ctx, "text_color", 0x555555), TEXT_BOLD);
+        int lx = _clamp_int(px - tw / 2, 0, W - tw);
+        if (lx >= last_x_right + 6 && tw <= W)
+        {
+            _draw_text(r, font, label, lx, py0 + label_gap, _plot_styleInt(chart->ctx, "text_color", 0x555555), TEXT_BOLD);
+            last_x_right = lx + tw;
+        }
     }
 
+    int last_y_top = H + 8;
     for (int i = 0; i <= y_ticks; i++)
     {
         double t = (double)i / y_ticks;
@@ -696,10 +705,15 @@ static void _draw_axisTicks(SDL_Renderer *r, PiChart *chart, TTF_Font *font, int
         _clipped_line(r, px0 - 6, py, px0, py);
 
         char label[32];
-        _format_axisLabel(label, sizeof(label), y_val);
+        _format_axisLabel(label, sizeof(label), y_val, (chart->ymax - chart->ymin) / y_ticks);
         int tw, th;
         _measure_text(font, label, TEXT_BOLD, &tw, &th);
-        _draw_text(r, font, label, px0 - tw - y_label_gap, py, _plot_styleInt(chart->ctx, "text_color", 0x555555), TEXT_CENTER_Y | TEXT_BOLD);
+        int label_left = chart->ylabel ? (xmargin > 70 ? 40 : 25) : 0;
+        if (px0 - tw - y_label_gap >= label_left && py + th / 2 + 4 <= last_y_top)
+        {
+            _draw_text(r, font, label, px0 - tw - y_label_gap, py, _plot_styleInt(chart->ctx, "text_color", 0x555555), TEXT_CENTER_Y | TEXT_BOLD);
+            last_y_top = py - th / 2;
+        }
     }
 }
 
@@ -2743,6 +2757,25 @@ static void _plot2d_render(VM *vm, PiChart *chart)
     TTF_Font *label_font = _get_openFont(vm, ctx, label_size);
     TTF_Font *tick_font = _get_openFont(vm, ctx, tick_size);
     TTF_Font *legend_font = _get_openFont(vm, ctx, legend_size);
+
+    if (tick_font && chart->show_ticks)
+    {
+        char tick_label[32];
+        int max_width = 0;
+        int count = _adaptive_tickCount(H - 2 * margin);
+        for (int i = 0; i <= count; i++)
+        {
+            double step = (chart->ymax - chart->ymin) / count;
+            _format_axisLabel(tick_label, sizeof(tick_label), chart->ymin + i * step, step);
+            int width, height;
+            _measure_text(tick_font, tick_label, TEXT_BOLD, &width, &height);
+            if (width > max_width)
+                max_width = width;
+        }
+        int needed = max_width + 16 + (chart->ylabel ? 40 : 0);
+        if (needed > left_margin && needed < W - margin - 90)
+            left_margin = needed;
+    }
 
     if (chart->title && title_font)
         _draw_text(r, title_font, chart->title, W / 2, margin > 48 ? 15 : 6, _plot_styleInt(ctx, "text_color", 0x222222), TEXT_CENTER_X);

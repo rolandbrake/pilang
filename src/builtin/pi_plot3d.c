@@ -138,14 +138,19 @@ static void _draw_TextAt(SDL_Renderer *r, TTF_Font *font, const char *text,
     _draw_TextAngle(r, font, text, x, y, rgb, center_x, center_y, 0.0);
 }
 
-static void _format_tick(char *buffer, size_t size, double value)
+static int _clamp_int(int value, int lo, int hi);
+
+static void _format_tick(char *buffer, size_t size, double value, double step)
 {
-    if (fabs(value) < 1e-9)
+    if (value == 0.0 || fabs(value) < fabs(step) * 1e-8)
         snprintf(buffer, size, "0");
-    else if (fabs(value - round(value)) < 1e-6)
-        snprintf(buffer, size, "%.0f", value);
     else
-        snprintf(buffer, size, "%.2f", value);
+    {
+        int precision = 4;
+        if (step != 0.0 && isfinite(step) && isfinite(value))
+            precision = _clamp_int((int)ceil(log10(fabs(value)) - log10(fabs(step))) + 2, 4, 15);
+        snprintf(buffer, size, "%.*g", precision, value);
+    }
 }
 
 static int _heat_color(int cmap, double t)
@@ -933,7 +938,8 @@ static void _draw_AxisPlain(SDL_Renderer *r, Point2D a, Point2D b, int color)
 
 static void _draw_AxisTickLabel(SDL_Renderer *r, TTF_Font *font,
                                 Point2D p, double nx, double ny,
-                                const char *text, int color, int text_color)
+                                const char *text, int color, int text_color,
+                                SDL_Rect *occupied, int *occupied_count, SDL_Rect view)
 {
     /*
         nx, ny is a fixed, pre-computed outward screen-space direction for
@@ -954,6 +960,16 @@ static void _draw_AxisTickLabel(SDL_Renderer *r, TTF_Font *font,
     {
         int lx = (int)lrint(p.x + nx * 18.0);
         int ly = (int)lrint(p.y + ny * 18.0);
+        int w, h;
+        if (TTF_SizeUTF8(font, text, &w, &h) != 0)
+            return;
+        SDL_Rect box = {lx - w / 2 - 3, ly - h / 2 - 3, w + 6, h + 6};
+        if (box.x < 0 || box.y < 0 || box.x + box.w > view.w || box.y + box.h > view.h)
+            return;
+        for (int i = 0; i < *occupied_count; i++)
+            if (SDL_HasIntersection(&box, &occupied[i]))
+                return;
+        occupied[(*occupied_count)++] = box;
         _draw_TextAt(r, font, text, lx, ly, text_color, 1, 1);
     }
 }
@@ -1008,6 +1024,7 @@ static void _draw_AxesTicksLabels(SDL_Renderer *r, TTF_Font *font,
     {
         double dx = X.x - X0.x, dy = X.y - X0.y;
         double len = sqrt(dx * dx + dy * dy);
+        if (len < 1e-9) len = 1.0;
         dx /= len;
         dy /= len;
         double n1x = -dy, n1y = dx;
@@ -1026,6 +1043,7 @@ static void _draw_AxesTicksLabels(SDL_Renderer *r, TTF_Font *font,
     {
         double dx = Y.x - O.x, dy = Y.y - O.y;
         double len = sqrt(dx * dx + dy * dy);
+        if (len < 1e-9) len = 1.0;
         dx /= len;
         dy /= len;
         double n1x = -dy, n1y = dx;
@@ -1044,6 +1062,7 @@ static void _draw_AxesTicksLabels(SDL_Renderer *r, TTF_Font *font,
     {
         double dx = Z.x - O.x, dy = Z.y - O.y;
         double len = sqrt(dx * dx + dy * dy);
+        if (len < 1e-9) len = 1.0;
         dx /= len;
         dy /= len;
         double n1x = -dy, n1y = dx;
@@ -1060,6 +1079,28 @@ static void _draw_AxesTicksLabels(SDL_Renderer *r, TTF_Font *font,
 
     char label[64];
     const int tick_count = 4;
+    SDL_Rect view;
+    SDL_RenderGetViewport(r, &view);
+    SDL_Rect occupied[18];
+    int occupied_count = 0;
+    if (font)
+    {
+        const char *names[] = {chart->xlabel ? chart->xlabel : "X", chart->ylabel ? chart->ylabel : "Y", chart->zlabel ? chart->zlabel : "Z"};
+        Point2D mids[] = {
+            _project_data(proj, data, (data->xmin + data->xmax) * 0.5, data->ymax, data->zmin),
+            _project_data(proj, data, data->xmin, (data->ymin + data->ymax) * 0.5, data->zmin),
+            _project_data(proj, data, data->xmin, data->ymin, (data->zmin + data->zmax) * 0.5)};
+        double nx[] = {xnx, ynx, znx}, ny[] = {xny, yny, zny};
+        for (int i = 0; i < 3; i++)
+        {
+            int w, h;
+            if (TTF_SizeUTF8(font, names[i], &w, &h) != 0) continue;
+            if (i == 2) { int tmp = w; w = h; h = tmp; }
+            double distance = i == 2 ? 46.0 : 40.0;
+            occupied[occupied_count++] = (SDL_Rect){(int)lrint(mids[i].x + nx[i] * distance) - w / 2 - 3,
+                                                    (int)lrint(mids[i].y + ny[i] * distance) - h / 2 - 3, w + 6, h + 6};
+        }
+    }
 
     for (int i = 0; i <= tick_count; i++)
     {
@@ -1067,18 +1108,18 @@ static void _draw_AxesTicksLabels(SDL_Renderer *r, TTF_Font *font,
 
         double xv = data->xmin + (data->xmax - data->xmin) * t;
         Point2D px = _project_data(proj, data, xv, data->ymax, data->zmin);
-        _format_tick(label, sizeof(label), xv);
-        _draw_AxisTickLabel(r, font, px, xnx, xny, label, axis_color, text_color);
+        _format_tick(label, sizeof(label), xv, (data->xmax - data->xmin) / tick_count);
+        _draw_AxisTickLabel(r, font, px, xnx, xny, label, axis_color, text_color, occupied, &occupied_count, view);
 
         double yv = data->ymin + (data->ymax - data->ymin) * t;
         Point2D py = _project_data(proj, data, data->xmin, yv, data->zmin);
-        _format_tick(label, sizeof(label), yv);
-        _draw_AxisTickLabel(r, font, py, ynx, yny, label, axis_color, text_color);
+        _format_tick(label, sizeof(label), yv, (data->ymax - data->ymin) / tick_count);
+        _draw_AxisTickLabel(r, font, py, ynx, yny, label, axis_color, text_color, occupied, &occupied_count, view);
 
         double zv = data->zmin + (data->zmax - data->zmin) * t;
         Point2D pz = _project_data(proj, data, data->xmin, data->ymin, zv);
-        _format_tick(label, sizeof(label), zv);
-        _draw_AxisTickLabel(r, font, pz, znx, zny, label, axis_color, text_color);
+        _format_tick(label, sizeof(label), zv, (data->zmax - data->zmin) / tick_count);
+        _draw_AxisTickLabel(r, font, pz, znx, zny, label, axis_color, text_color, occupied, &occupied_count, view);
     }
 
     if (font)
