@@ -52,6 +52,7 @@ Value pi_pop(VM *vm, int argc, Value *argv)
         // Mutates the original string and returns the removed character.
         str->length -= 1;
         str->chars[len - 1] = '\0';
+        str->hash = string_hash(str->chars, str->length);
 
         return NEW_OBJ(new_pistring(strdup(ch)));
     }
@@ -94,6 +95,7 @@ Value pi_push(VM *vm, int argc, Value *argv)
             str->chars[str->length] = ch;
             str->length += 1;
             str->chars[str->length] = '\0';
+            str->hash = (str->hash ^ (unsigned char)ch) * FNV_PRIME;
         }
 
         return NEW_NUM(str->length);
@@ -182,6 +184,7 @@ Value pi_insert(VM *vm, int argc, Value *argv)
         free(str->chars);
         str->chars = new_chars;
         str->length = new_len;
+        str->hash = string_hash(str->chars, str->length);
         free(_str);
 
         return collection;
@@ -225,6 +228,7 @@ Value pi_remove(VM *vm, int argc, Value *argv)
         memmove(&str->chars[index], &str->chars[index + 1], str->length - index);
         str->length--;
         str->chars[str->length] = '\0';
+        str->hash = string_hash(str->chars, str->length);
 
         return removed_val;
     }
@@ -754,6 +758,7 @@ Value cl_clear(VM *vm, int argc, Value *argv)
         PiString *str = AS_STRING(argv[0]);
         str->length = 0;
         str->chars[0] = '\0';
+        str->hash = FNV_OFFSET;
     }
     else if (IS_SET(argv[0]))
     {
@@ -873,6 +878,7 @@ Value cl_unshift(VM *vm, int argc, Value *argv)
         free(str->chars);
         str->chars = new_chars;
         str->length = total_len;
+        str->hash = string_hash(str->chars, str->length);
 
         return NEW_NUM(str->length);
     }
@@ -926,6 +932,7 @@ Value cl_append(VM *vm, int argc, Value *argv)
         free(str->chars);
         str->chars = new_chars;
         str->length = total_len;
+        str->hash = string_hash(str->chars, str->length);
 
         return NEW_NUM(str->length);
     }

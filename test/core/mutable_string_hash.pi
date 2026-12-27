@@ -1,0 +1,44 @@
+import col
+
+fun check_key(key, expected) {
+    let table = {}
+    table[expected] = 42
+    assert(table[key] == 42, "mutated string should find an existing map key")
+    assert(key in table, "map membership should use the mutated string")
+    table[key] = 43
+    assert(table[expected] == 43, "mutated string should update an existing map key")
+    assert(Object.delete(table, key), "mutated string should delete an existing map key")
+    assert(!(expected in table), "the matching map key should have been deleted")
+}
+
+let pushed = "a" + ""
+push(pushed, "b", "c")
+check_key(pushed, "abc")
+
+let popped = "abc" + ""
+pop(popped)
+check_key(popped, "ab")
+
+let inserted = "ac" + ""
+insert(inserted, 1, "b")
+check_key(inserted, "abc")
+
+let removed = "abc" + ""
+remove(removed, 1)
+check_key(removed, "ac")
+
+let cleared = "abc" + ""
+col.clear(cleared)
+check_key(cleared, "")
+
+let prepended = "bc" + ""
+col.unshift(prepended, "a")
+check_key(prepended, "abc")
+
+let appended = "a" + ""
+col.append(appended, "bc")
+check_key(appended, "abc")
+
+let set_lookup = "a" + ""
+push(set_lookup, "b")
+assert(set_lookup in {"ab"}, "mutated strings should work as set lookups")

@@ -999,6 +999,7 @@ Value copy_value(Value val)
             string->chars = malloc(string->length + 1);
 
             memcpy(string->chars, original->chars, string->length + 1);
+            string->hash = string_hash(string->chars, string->length);
 
             copy.data.object = (Object *)string;
             break;
