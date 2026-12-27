@@ -15,6 +15,39 @@
 #include "pi_font.h"
 #include "pi_kwargs.h"
 
+typedef struct
+{
+    double first, step;
+    int count;
+} AxisTicks;
+
+static inline AxisTicks pi_plot_AxisTicks(double min, double max, int target)
+{
+    AxisTicks ticks = {0, 0, 0};
+    double span = max - min;
+    if (!(span > 0) || !isfinite(span) || target <= 0)
+        return ticks;
+    double raw = span / target;
+    double magnitude = pow(10.0, floor(log10(raw)));
+    if (!(magnitude > 0) || !isfinite(magnitude))
+        return ticks;
+    double fraction = raw / magnitude;
+    ticks.step = (fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 5 ? 5 : 10) * magnitude;
+    ticks.first = ceil(min / ticks.step - 1e-10) * ticks.step;
+    if (!isfinite(ticks.first) || !(ticks.step > 0))
+        return (AxisTicks){0, 0, 0};
+    for (int i = 0; i < 16; i++)
+    {
+        double value = ticks.first + i * ticks.step;
+        if (value > max + ticks.step * 1e-10)
+            break;
+        ticks.count++;
+    }
+    return ticks;
+}
+
+void pi_view_Forget(PiContext *ctx, int rows, int cols, int index);
+
 /* Plot styles are shared by every chart on a draw context. */
 static inline Value *_plot_styleValue(PiContext *ctx, const char *name)
 {
@@ -52,7 +85,7 @@ static inline bool _plot_validateStyle(VM *vm, Value style)
             }
         }
         else if (!strcmp(it.key, "background") || !strcmp(it.key, "plot_background") ||
-                 !strcmp(it.key, "grid_color") || !strcmp(it.key, "axis_color") ||
+                 !strcmp(it.key, "grid_color") || !strcmp(it.key, "axis_color")      ||
                  !strcmp(it.key, "text_color"))
         {
             if (!IS_NUM(v) || !isfinite(AS_NUM(v)) || AS_NUM(v) < 0 ||

@@ -46,6 +46,13 @@ static PiView views[PI_VIEW_SLOTS];
 static unsigned view_changes = 1;
 static SDL_Rect g_frame; /* visible plot area of the chart being drawn */
 
+void pi_view_Forget(PiContext *ctx, int rows, int cols, int index)
+{
+    for (int i = 0; i < PI_VIEW_SLOTS; i++)
+        if (views[i].ctx == ctx && views[i].rows == rows && views[i].cols == cols && views[i].index == index)
+            views[i].ctx = NULL;
+}
+
 PiView *pi_view_Cell(PiContext *ctx, int rows, int cols, int index)
 {
     static int next;
@@ -53,9 +60,7 @@ PiView *pi_view_Cell(PiContext *ctx, int rows, int cols, int index)
     for (int i = 0; i < PI_VIEW_SLOTS; i++)
     {
         PiView *v = &views[i];
-        if (v->ctx == ctx && (v->rows != rows || v->cols != cols))
-            v->ctx = NULL; /* left over from another layout */
-        if (v->ctx == ctx && v->index == index)
+        if (v->ctx == ctx && v->rows == rows && v->cols == cols && v->index == index)
             found = v;
         else if (!v->ctx && !empty)
             empty = v;
@@ -667,53 +672,40 @@ static void _draw_axisTicks(SDL_Renderer *r, PiChart *chart, TTF_Font *font, int
 
     _set_drawColor(r, _plot_styleInt(chart->ctx, "axis_color", 0x000000), 255);
 
-    int x_ticks = _adaptive_tickCount(W - xmargin - ymargin);
-    int y_ticks = _adaptive_tickCount(H - 2 * ymargin);
+    AxisTicks x_ticks = pi_plot_AxisTicks(chart->xmin, chart->xmax, _adaptive_tickCount(W - xmargin - ymargin));
+    AxisTicks y_ticks = pi_plot_AxisTicks(chart->ymin, chart->ymax, _adaptive_tickCount(H - 2 * ymargin));
     int label_gap = ymargin < 56 ? 5 : 8;
     int y_label_gap = xmargin < 70 ? 8 : 16;
 
-    int last_x_right = -8;
-    for (int i = 0; i <= x_ticks; i++)
+    for (int i = 0; i < x_ticks.count; i++)
     {
-        double t = (double)i / x_ticks;
-        double x_val = chart->xmin + t * (chart->xmax - chart->xmin);
+        double x_val = x_ticks.first + i * x_ticks.step;
         int px, py0, py1;
         _map_xy(chart, x_val, chart->ymin, W, H, xmargin, ymargin, &px, &py0);
         _map_xy(chart, x_val, chart->ymin - (chart->ymax - chart->ymin) * 0.02, W, H, xmargin, ymargin, &px, &py1);
-        _clipped_line(r, px, py0, px, py0 + 6);
+        _clipped_line(r, px, py0, px, py0 + 4);
 
         char label[32];
-        _format_axisLabel(label, sizeof(label), x_val, (chart->xmax - chart->xmin) / x_ticks);
+        _format_axisLabel(label, sizeof(label), x_val, x_ticks.step);
         int tw, th;
         _measure_text(font, label, TEXT_BOLD, &tw, &th);
         int lx = _clamp_int(px - tw / 2, 0, W - tw);
-        if (lx >= last_x_right + 6 && tw <= W)
-        {
-            _draw_text(r, font, label, lx, py0 + label_gap, _plot_styleInt(chart->ctx, "text_color", 0x555555), TEXT_BOLD);
-            last_x_right = lx + tw;
-        }
+        _draw_text(r, font, label, lx, py0 + label_gap, _plot_styleInt(chart->ctx, "text_color", 0x555555), TEXT_BOLD);
     }
 
-    int last_y_top = H + 8;
-    for (int i = 0; i <= y_ticks; i++)
+    for (int i = 0; i < y_ticks.count; i++)
     {
-        double t = (double)i / y_ticks;
-        double y_val = chart->ymin + t * (chart->ymax - chart->ymin);
+        double y_val = y_ticks.first + i * y_ticks.step;
         int px0, py, px1;
         _map_xy(chart, chart->xmin, y_val, W, H, xmargin, ymargin, &px0, &py);
         _map_xy(chart, chart->xmin - (chart->xmax - chart->xmin) * 0.02, y_val, W, H, xmargin, ymargin, &px1, &py);
-        _clipped_line(r, px0 - 6, py, px0, py);
+        _clipped_line(r, px0 - 4, py, px0, py);
 
         char label[32];
-        _format_axisLabel(label, sizeof(label), y_val, (chart->ymax - chart->ymin) / y_ticks);
+        _format_axisLabel(label, sizeof(label), y_val, y_ticks.step);
         int tw, th;
         _measure_text(font, label, TEXT_BOLD, &tw, &th);
-        int label_left = chart->ylabel ? (xmargin > 70 ? 40 : 25) : 0;
-        if (px0 - tw - y_label_gap >= label_left && py + th / 2 + 4 <= last_y_top)
-        {
-            _draw_text(r, font, label, px0 - tw - y_label_gap, py, _plot_styleInt(chart->ctx, "text_color", 0x555555), TEXT_CENTER_Y | TEXT_BOLD);
-            last_y_top = py - th / 2;
-        }
+        _draw_text(r, font, label, px0 - tw - y_label_gap, py, _plot_styleInt(chart->ctx, "text_color", 0x555555), TEXT_CENTER_Y | TEXT_BOLD);
     }
 }
 
@@ -2221,7 +2213,7 @@ static void _draw_gridAxisTicks(SDL_Renderer *r, TTF_Font *font, PiContext *ctx,
         int x = data_left + (int)lrint((col + 0.5) * cell_width);
         if (x < border_left || x > border_right)
             continue;
-        _clipped_line(r, x, border_bottom + 1, x, border_bottom + 5);
+        _clipped_line(r, x, border_bottom + 1, x, border_bottom + 4);
 
         char label[32];
         snprintf(label, sizeof(label), "%d", col);
@@ -2242,7 +2234,7 @@ static void _draw_gridAxisTicks(SDL_Renderer *r, TTF_Font *font, PiContext *ctx,
     if (zoom == 1.0 && last_col >= 0 && last_col % x_step != 0)
     {
         int x = data_left + (int)lrint((last_col + 0.5) * cell_width);
-        _clipped_line(r, x, border_bottom + 1, x, border_bottom + 5);
+        _clipped_line(r, x, border_bottom + 1, x, border_bottom + 4);
         char label[32];
         snprintf(label, sizeof(label), "%d", last_col);
         if (font)
@@ -2263,7 +2255,7 @@ static void _draw_gridAxisTicks(SDL_Renderer *r, TTF_Font *font, PiContext *ctx,
         int y = data_top + (int)lrint((row + 0.5) * cell_height);
         if (y < border_top || y > border_bottom)
             continue;
-        _clipped_line(r, border_left - 5, y, border_left - 1, y);
+        _clipped_line(r, border_left - 4, y, border_left - 1, y);
 
         char label[32];
         snprintf(label, sizeof(label), "%d", row);
@@ -2282,7 +2274,7 @@ static void _draw_gridAxisTicks(SDL_Renderer *r, TTF_Font *font, PiContext *ctx,
     if (zoom == 1.0 && last_row >= 0 && last_row % y_step != 0)
     {
         int y = data_top + (int)lrint((last_row + 0.5) * cell_height);
-        _clipped_line(r, border_left - 5, y, border_left - 1, y);
+        _clipped_line(r, border_left - 4, y, border_left - 1, y);
         char label[32];
         snprintf(label, sizeof(label), "%d", last_row);
         if (font)
@@ -2762,11 +2754,10 @@ static void _plot2d_render(VM *vm, PiChart *chart)
     {
         char tick_label[32];
         int max_width = 0;
-        int count = _adaptive_tickCount(H - 2 * margin);
-        for (int i = 0; i <= count; i++)
+        AxisTicks ticks = pi_plot_AxisTicks(chart->ymin, chart->ymax, _adaptive_tickCount(H - 2 * margin));
+        for (int i = 0; i < ticks.count; i++)
         {
-            double step = (chart->ymax - chart->ymin) / count;
-            _format_axisLabel(tick_label, sizeof(tick_label), chart->ymin + i * step, step);
+            _format_axisLabel(tick_label, sizeof(tick_label), ticks.first + i * ticks.step, ticks.step);
             int width, height;
             _measure_text(tick_font, tick_label, TEXT_BOLD, &width, &height);
             if (width > max_width)
@@ -2964,14 +2955,20 @@ static void _plot2d_render(VM *vm, PiChart *chart)
         {
             SDL_RenderSetClipRect(r, &inner_rect);
             _set_drawColor(r, _plot_styleInt(ctx, "grid_color", 0xe0e0e0), 200);
-            for (int g = 1; g < 10; g++)
+            AxisTicks xt = pi_plot_AxisTicks(chart->xmin, chart->xmax, _adaptive_tickCount(W - left_margin - margin));
+            AxisTicks yt = pi_plot_AxisTicks(chart->ymin, chart->ymax, _adaptive_tickCount(H - 2 * margin));
+            for (int g = 0; g < xt.count; g++)
             {
-                double tx = chart->xmin + (chart->xmax - chart->xmin) * g / 10.0;
-                double ty = chart->ymin + (chart->ymax - chart->ymin) * g / 10.0;
+                double tx = xt.first + g * xt.step;
                 int px0, py0, px1, py1;
                 _map_xy(chart, tx, chart->ymin, W, H, left_margin, margin, &px0, &py0);
                 _map_xy(chart, tx, chart->ymax, W, H, left_margin, margin, &px1, &py1);
                 _clipped_line(r, px0, py0, px1, py1);
+            }
+            for (int g = 0; g < yt.count; g++)
+            {
+                double ty = yt.first + g * yt.step;
+                int px0, py0, px1, py1;
                 _map_xy(chart, chart->xmin, ty, W, H, left_margin, margin, &px0, &py0);
                 _map_xy(chart, chart->xmax, ty, W, H, left_margin, margin, &px1, &py1);
                 _clipped_line(r, px0, py0, px1, py1);

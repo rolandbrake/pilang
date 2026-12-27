@@ -844,7 +844,11 @@ static void _draw_AxisGrid(SDL_Renderer *r, PiChart3D *chart,
     if (!chart->show_grid)
         return;
 
-    const int tick_count = 6;
+    AxisTicks xt = pi_plot_AxisTicks(data->xmin, data->xmax, 4);
+    AxisTicks yt = pi_plot_AxisTicks(data->ymin, data->ymax, 4);
+    AxisTicks zt = pi_plot_AxisTicks(data->zmin, data->zmax, 4);
+    int tick_count = xt.count > yt.count ? xt.count : yt.count;
+    if (zt.count > tick_count) tick_count = zt.count;
 
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
 
@@ -885,12 +889,11 @@ static void _draw_AxisGrid(SDL_Renderer *r, PiChart3D *chart,
 
     _set_drawColor(r, _plot_styleInt(chart->ctx, "grid_color", PLOT3D_GRID), 255);
 
-    for (int i = 0; i <= tick_count; i++)
+    for (int i = 0; i < tick_count; i++)
     {
-        double t = (double)i / (double)tick_count;
-        double x = data->xmin + (data->xmax - data->xmin) * t;
-        double y = data->ymin + (data->ymax - data->ymin) * t;
-        double z = data->zmin + (data->zmax - data->zmin) * t;
+        double x = xt.first + i * xt.step;
+        double y = yt.first + i * yt.step;
+        double z = zt.first + i * zt.step;
 
         /* XY base grid (floor) */
         Point2D xy_x0 = _project_data(proj, data, x, data->ymin, data->zmin);
@@ -898,9 +901,9 @@ static void _draw_AxisGrid(SDL_Renderer *r, PiChart3D *chart,
         Point2D xy_y0 = _project_data(proj, data, data->xmin, y, data->zmin);
         Point2D xy_y1 = _project_data(proj, data, data->xmax, y, data->zmin);
 
-        _clipped_line(r, (int)lrint(xy_x0.x), (int)lrint(xy_x0.y),
+        if (i < xt.count) _clipped_line(r, (int)lrint(xy_x0.x), (int)lrint(xy_x0.y),
                       (int)lrint(xy_x1.x), (int)lrint(xy_x1.y));
-        _clipped_line(r, (int)lrint(xy_y0.x), (int)lrint(xy_y0.y),
+        if (i < yt.count) _clipped_line(r, (int)lrint(xy_y0.x), (int)lrint(xy_y0.y),
                       (int)lrint(xy_y1.x), (int)lrint(xy_y1.y));
 
         /* XZ side grid, at y = 0. */
@@ -909,9 +912,9 @@ static void _draw_AxisGrid(SDL_Renderer *r, PiChart3D *chart,
         Point2D xz_z0 = _project_data(proj, data, data->xmin, data->ymin, z);
         Point2D xz_z1 = _project_data(proj, data, data->xmax, data->ymin, z);
 
-        _clipped_line(r, (int)lrint(xz_x0.x), (int)lrint(xz_x0.y),
+        if (i < xt.count) _clipped_line(r, (int)lrint(xz_x0.x), (int)lrint(xz_x0.y),
                       (int)lrint(xz_x1.x), (int)lrint(xz_x1.y));
-        _clipped_line(r, (int)lrint(xz_z0.x), (int)lrint(xz_z0.y),
+        if (i < zt.count) _clipped_line(r, (int)lrint(xz_z0.x), (int)lrint(xz_z0.y),
                       (int)lrint(xz_z1.x), (int)lrint(xz_z1.y));
 
         /* YZ side grid, at x = cols - 1. Shared by Y and Z axes, with Y to
@@ -921,9 +924,9 @@ static void _draw_AxisGrid(SDL_Renderer *r, PiChart3D *chart,
         Point2D yz_z0 = _project_data(proj, data, data->xmax, data->ymin, z);
         Point2D yz_z1 = _project_data(proj, data, data->xmax, data->ymax, z);
 
-        _clipped_line(r, (int)lrint(yz_y0.x), (int)lrint(yz_y0.y),
+        if (i < yt.count) _clipped_line(r, (int)lrint(yz_y0.x), (int)lrint(yz_y0.y),
                       (int)lrint(yz_y1.x), (int)lrint(yz_y1.y));
-        _clipped_line(r, (int)lrint(yz_z0.x), (int)lrint(yz_z0.y),
+        if (i < zt.count) _clipped_line(r, (int)lrint(yz_z0.x), (int)lrint(yz_z0.y),
                       (int)lrint(yz_z1.x), (int)lrint(yz_z1.y));
     }
 
@@ -939,7 +942,7 @@ static void _draw_AxisPlain(SDL_Renderer *r, Point2D a, Point2D b, int color)
 static void _draw_AxisTickLabel(SDL_Renderer *r, TTF_Font *font,
                                 Point2D p, double nx, double ny,
                                 const char *text, int color, int text_color,
-                                SDL_Rect *occupied, int *occupied_count, SDL_Rect view)
+                                SDL_Rect view)
 {
     /*
         nx, ny is a fixed, pre-computed outward screen-space direction for
@@ -951,10 +954,10 @@ static void _draw_AxisTickLabel(SDL_Renderer *r, TTF_Font *font,
     */
     _set_drawColor(r, color, 255);
     _clipped_line(r,
-                  (int)lrint(p.x - nx * 4.0),
-                  (int)lrint(p.y - ny * 4.0),
-                  (int)lrint(p.x + nx * 4.0),
-                  (int)lrint(p.y + ny * 4.0));
+                  (int)lrint(p.x - nx * 3.0),
+                  (int)lrint(p.y - ny * 3.0),
+                  (int)lrint(p.x + nx * 3.0),
+                  (int)lrint(p.y + ny * 3.0));
 
     if (font && text)
     {
@@ -963,13 +966,10 @@ static void _draw_AxisTickLabel(SDL_Renderer *r, TTF_Font *font,
         int w, h;
         if (TTF_SizeUTF8(font, text, &w, &h) != 0)
             return;
-        SDL_Rect box = {lx - w / 2 - 3, ly - h / 2 - 3, w + 6, h + 6};
-        if (box.x < 0 || box.y < 0 || box.x + box.w > view.w || box.y + box.h > view.h)
-            return;
-        for (int i = 0; i < *occupied_count; i++)
-            if (SDL_HasIntersection(&box, &occupied[i]))
-                return;
-        occupied[(*occupied_count)++] = box;
+        if (w <= view.w)
+            lx = _clamp_int(lx, w / 2, view.w - (w - w / 2));
+        if (h <= view.h)
+            ly = _clamp_int(ly, h / 2, view.h - (h - h / 2));
         _draw_TextAt(r, font, text, lx, ly, text_color, 1, 1);
     }
 }
@@ -1078,48 +1078,31 @@ static void _draw_AxesTicksLabels(SDL_Renderer *r, TTF_Font *font,
     }
 
     char label[64];
-    const int tick_count = 4;
     SDL_Rect view;
     SDL_RenderGetViewport(r, &view);
-    SDL_Rect occupied[18];
-    int occupied_count = 0;
-    if (font)
+    AxisTicks xt = pi_plot_AxisTicks(data->xmin, data->xmax, 4);
+    AxisTicks yt = pi_plot_AxisTicks(data->ymin, data->ymax, 4);
+    AxisTicks zt = pi_plot_AxisTicks(data->zmin, data->zmax, 4);
+    for (int i = 0; i < xt.count; i++)
     {
-        const char *names[] = {chart->xlabel ? chart->xlabel : "X", chart->ylabel ? chart->ylabel : "Y", chart->zlabel ? chart->zlabel : "Z"};
-        Point2D mids[] = {
-            _project_data(proj, data, (data->xmin + data->xmax) * 0.5, data->ymax, data->zmin),
-            _project_data(proj, data, data->xmin, (data->ymin + data->ymax) * 0.5, data->zmin),
-            _project_data(proj, data, data->xmin, data->ymin, (data->zmin + data->zmax) * 0.5)};
-        double nx[] = {xnx, ynx, znx}, ny[] = {xny, yny, zny};
-        for (int i = 0; i < 3; i++)
-        {
-            int w, h;
-            if (TTF_SizeUTF8(font, names[i], &w, &h) != 0) continue;
-            if (i == 2) { int tmp = w; w = h; h = tmp; }
-            double distance = i == 2 ? 46.0 : 40.0;
-            occupied[occupied_count++] = (SDL_Rect){(int)lrint(mids[i].x + nx[i] * distance) - w / 2 - 3,
-                                                    (int)lrint(mids[i].y + ny[i] * distance) - h / 2 - 3, w + 6, h + 6};
-        }
-    }
-
-    for (int i = 0; i <= tick_count; i++)
-    {
-        double t = (double)i / (double)tick_count;
-
-        double xv = data->xmin + (data->xmax - data->xmin) * t;
+        double xv = xt.first + i * xt.step;
         Point2D px = _project_data(proj, data, xv, data->ymax, data->zmin);
-        _format_tick(label, sizeof(label), xv, (data->xmax - data->xmin) / tick_count);
-        _draw_AxisTickLabel(r, font, px, xnx, xny, label, axis_color, text_color, occupied, &occupied_count, view);
-
-        double yv = data->ymin + (data->ymax - data->ymin) * t;
+        _format_tick(label, sizeof(label), xv, xt.step);
+        _draw_AxisTickLabel(r, font, px, xnx, xny, label, axis_color, text_color, view);
+    }
+    for (int i = 0; i < yt.count; i++)
+    {
+        double yv = yt.first + i * yt.step;
         Point2D py = _project_data(proj, data, data->xmin, yv, data->zmin);
-        _format_tick(label, sizeof(label), yv, (data->ymax - data->ymin) / tick_count);
-        _draw_AxisTickLabel(r, font, py, ynx, yny, label, axis_color, text_color, occupied, &occupied_count, view);
-
-        double zv = data->zmin + (data->zmax - data->zmin) * t;
+        _format_tick(label, sizeof(label), yv, yt.step);
+        _draw_AxisTickLabel(r, font, py, ynx, yny, label, axis_color, text_color, view);
+    }
+    for (int i = 0; i < zt.count; i++)
+    {
+        double zv = zt.first + i * zt.step;
         Point2D pz = _project_data(proj, data, data->xmin, data->ymin, zv);
-        _format_tick(label, sizeof(label), zv, (data->zmax - data->zmin) / tick_count);
-        _draw_AxisTickLabel(r, font, pz, znx, zny, label, axis_color, text_color, occupied, &occupied_count, view);
+        _format_tick(label, sizeof(label), zv, zt.step);
+        _draw_AxisTickLabel(r, font, pz, znx, zny, label, axis_color, text_color, view);
     }
 
     if (font)
@@ -1901,11 +1884,12 @@ static void _plot3d_render(PiChart3D *chart, int present)
         view->has_home = 1;
 
     int is_subplot = _chart3d_HasSubplot(chart);
-    if (is_subplot && chart->subplot_index == 1)
+    if (is_subplot && !ctx->plot_subplots_cleared)
     {
         SDL_RenderSetViewport(r, NULL);
         _set_drawColor(r, _plot_styleInt(ctx, "background", 0xffffff), 255);
         SDL_RenderClear(r);
+        ctx->plot_subplots_cleared = TRUE;
     }
 
     SDL_RenderSetViewport(r, &viewport);
@@ -2025,8 +2009,7 @@ static void _cell_of(Value v, int cell[3])
     }
 }
 
-/* Remembers a shown 2D or 3D chart. It replaces whatever used the same subplot
-   cell, and charts left over from a different grid layout. */
+/* Replace charts whose subplot regions overlap, including across grid layouts. */
 void pt3d_Remember(PiContext *ctx, Value value)
 {
     List *old = ctx->plot3d_charts;
@@ -2038,8 +2021,16 @@ void pt3d_Remember(PiContext *ctx, Value value)
     {
         Value *v = (Value *)_list_getAt(old, i);
         _cell_of(*v, other);
-        if (other[0] == mine[0] && other[1] == mine[1] && other[2] != mine[2])
+        int mr = (mine[2] - 1) / mine[1], mc = (mine[2] - 1) % mine[1];
+        int orow = (other[2] - 1) / other[1], ocol = (other[2] - 1) % other[1];
+        bool overlap = (int64_t)mc * other[1] < (int64_t)(ocol + 1) * mine[1] &&
+                       (int64_t)ocol * mine[1] < (int64_t)(mc + 1) * other[1] &&
+                       (int64_t)mr * other[0] < (int64_t)(orow + 1) * mine[0] &&
+                       (int64_t)orow * mine[0] < (int64_t)(mr + 1) * other[0];
+        if (!overlap)
             _list_add(kept, v);
+        else if (other[0] != mine[0] || other[1] != mine[1] || other[2] != mine[2])
+            pi_view_Forget(ctx, other[0], other[1], other[2]);
     }
 
     _list_add(kept, &value);

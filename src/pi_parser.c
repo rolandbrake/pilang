@@ -799,7 +799,8 @@ static void _emit_listCompLoops(Parser *parser, ListComprehension *comp,
 
     set_pos(parser, parser->tokens[iters[iter_index].iterable.start]);
 
-    _compile_segmentExpr(parser, iters[iter_index].iterable, "Invalid list comprehension iterator expression.");
+    _compile_segmentExpr(parser, iters[iter_index].iterable, 
+        "Invalid list comprehension iterator expression.");
     emit(parser->comp, OP_PUSH_ITER);
 
     set_pos(parser, iter_token);
