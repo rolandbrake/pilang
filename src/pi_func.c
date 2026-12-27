@@ -185,13 +185,23 @@ static Value _call_bytecode(VM *vm, Function *function, Object *receiver,
     // set up stack frame
     size_t param_base = vm->bp + arg_offset;
     size_t aux_base = param_base + param_count;
-    bool provided[256];
-    memset(provided, 0, param_count < sizeof(provided) ? param_count : sizeof(provided));
 
     /* Reserve this frame before a deferred default makes a nested call. */
     vm->stack[aux_base] = NEW_NIL();
     vm->stack[aux_base + 1] = NEW_NIL();
     vm->sp = aux_base + 2;
+
+    /* Native callbacks commonly supply every positional argument directly. */
+    if (!is_method && !need_args && !need_kwargs && IS_NIL(kw_args) &&
+        argc == param_count)
+    {
+        for (size_t i = 0; i < argc; i++)
+            vm->stack[param_base + i] = argv[i];
+        goto execute;
+    }
+
+    bool provided[256];
+    memset(provided, 0, param_count < sizeof(provided) ? param_count : sizeof(provided));
 
     /* Overwrite slot 0 with instance when this is a named param. */
     if (is_method && param_offset == 1 && param_count > 0)

@@ -1,0 +1,37 @@
+let default_calls = 0
+
+fun default_value() {
+    default_calls++
+    return 9
+}
+
+fun add_default(value, extra = default_value()) {
+    return value + extra
+}
+
+fun identity(value = default_value()) {
+    return value
+}
+
+fun inspect_args(value) {
+    return args[0] + value
+}
+
+fun make_callback(offset) {
+    return value -> value + offset
+}
+
+class CallbackWorker {
+    constructor(offset) { this.offset = offset }
+    apply(value) { return value + this.offset }
+}
+
+assert(map([1, 2, 3], identity) == [1, 2, 3], "provided arguments must skip defaults")
+assert(default_calls == 0, "unused defaults must not run")
+assert(map([1, 2], add_default) == [10, 11], "missing arguments must run defaults")
+assert(default_calls == 2, "defaults must run once per omitted argument")
+assert(map([2, 3], inspect_args) == [4, 6], "callbacks must expose args")
+assert(map([1, 2], make_callback(4)) == [5, 6], "callbacks must retain closures")
+let worker = CallbackWorker(5)
+assert(map([1, 2], worker.apply) == [6, 7], "callbacks must preserve bound receivers")
+assert(add_default(value = 3, extra = 4) == 7, "keyword calls must keep their behavior")
