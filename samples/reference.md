@@ -78,6 +78,9 @@ also supports collections and returns tensor size. Use `in` for membership:
 ```swift
 [left, right] = [10, 20]
 (name, score) = ("Ada", 95)
+a, b, c = 1, 2, 3
+x, y = [10, 20]
+a, b = b, a // swap values
 
 let base = [2, 3]
 let merged = [1, ...base, 4]
@@ -89,6 +92,11 @@ if value <- read_value() {
 ```
 
 Assignments may target bindings, properties, indexes, and supported slices.
+Destructuring assigns elements to identifier targets in order. Targets can be
+written in brackets, in parentheses, or as a comma-separated list. The
+comma-separated form also accepts comma-separated expressions on the right;
+these are evaluated before the targets are assigned, allowing swaps. A single
+right-hand expression can produce a list or tuple, including a function result.
 `...` spreads iterables in lists and argument calls, and spreads entries in map
 literals. `<-` assigns and returns its assigned value; do not chain it.
 

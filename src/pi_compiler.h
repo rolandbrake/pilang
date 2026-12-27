@@ -177,6 +177,8 @@ int loop_depth(Compiler *comp);
 // Functions for handling function definitions
 void push_function(Compiler *comp, char *name);
 void pop_function(Compiler *comp, int params);
+void optimize_localBytecode(List *bytecode);
+void optimize_localUpdates(Compiler *comp);
 
 // Functions for handling break/continue statements in loops
 void push_break(Compiler *comp, int address);

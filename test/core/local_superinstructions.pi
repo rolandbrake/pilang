@@ -1,0 +1,39 @@
+fun check_local_updates() {
+    let pair = (1, 2)
+    assert(pair == (1, 2), "tuple bytecode should not affect later updates")
+    let n = 4
+    n++
+    n--
+    assert(n == 4, "increment and decrement should update a local")
+
+    let increment = 3
+    n += increment
+    assert(n == 7, "local addition should update its target")
+
+    let items = [1]
+    items += increment
+    assert(items == [1, 3], "local addition should append to lists")
+
+    let text = "a"
+    let suffix = "b"
+    text += suffix
+    assert(text == "ab", "local addition should retain generic string behavior")
+
+    let flag = true
+    flag++
+    assert(flag == 2, "local increment should retain generic boolean behavior")
+
+    let result = [x : x in 0..4]
+    assert(result == [0, 1, 2, 3], "updates should work around comprehensions")
+}
+
+fun update_during_comprehension(value) {
+    value++
+    let extra = 2
+    value += extra
+    return value
+}
+
+check_local_updates()
+assert([update_during_comprehension(x) : x in 0..3] == [3, 4, 5],
+       "local updates should work while a comprehension is active")

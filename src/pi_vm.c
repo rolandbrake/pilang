@@ -94,6 +94,8 @@ static const char *_opcode_profileName(uint8_t opcode)
         [OP_LOAD_GLOBAL] = "LOAD_GLOBAL",
         [OP_STORE_LOCAL] = "STORE_LOCAL",
         [OP_LOAD_LOCAL] = "LOAD_LOCAL",
+        [OP_LOCAL_STEP] = "LOCAL_STEP",
+        [OP_LOCAL_ADD] = "LOCAL_ADD",
         [OP_JUMP] = "JUMP",
         [OP_JUMP_IF_FALSE] = "JUMP_IF_FALSE",
         [OP_RETURN_NIL] = "RETURN_NIL",
@@ -1939,6 +1941,8 @@ void vm_run(VM *vm)
         [OP_STORE_GLOBAL] = VM_TARGET(OP_STORE_GLOBAL),
         [OP_LOAD_GLOBAL] = VM_TARGET(OP_LOAD_GLOBAL),
         [OP_LOAD_LOCAL] = VM_TARGET(OP_LOAD_LOCAL),
+        [OP_LOCAL_STEP] = VM_TARGET(OP_LOCAL_STEP),
+        [OP_LOCAL_ADD] = VM_TARGET(OP_LOCAL_ADD),
         [OP_LOAD_SUPER] = VM_TARGET(OP_LOAD_SUPER),
         [OP_STORE_LOCAL] = VM_TARGET(OP_STORE_LOCAL),
         [OP_POP] = VM_TARGET(OP_POP),
@@ -2136,47 +2140,42 @@ OP_LOAD_LOCAL:
         if (vm->comp_sp > 0)
             slot = _resolve_localSlot(vm, local);
 
-        if (vm->comp_sp == 0)
-        {
-            Value *left = &vm->stack[slot];
-
-            if (pc + 3 < length &&
-                code[pc] == OP_UNARY &&
-                (code[pc + 1] == 5 || code[pc + 1] == 6) &&
-                code[pc + 2] == OP_STORE_LOCAL &&
-                code[pc + 3] == local &&
-                IS_NUM(*left))
-            {
-                left->data.number += code[pc + 1] == 5 ? 1.0 : -1.0;
-                pc += 4;
-                VM_DISPATCH_SAFE();
-            }
-
-            if (pc + 5 < length &&
-                code[pc] == OP_LOAD_LOCAL &&
-                code[pc + 2] == OP_BINARY &&
-                code[pc + 3] == 0 &&
-                code[pc + 4] == OP_STORE_LOCAL &&
-                code[pc + 5] == local)
-            {
-                Value right = vm->stack[vm->bp + code[pc + 1]];
-                if (IS_NUM(*left) && IS_NUM(right))
-                {
-                    left->data.number += AS_NUM(right);
-                    pc += 6;
-                    VM_DISPATCH_SAFE();
-                }
-                if (IS_LIST(*left))
-                {
-                    _vm_listAppendValue(AS_LIST(*left), right);
-                    pc += 6;
-                    VM_DISPATCH_SAFE();
-                }
-            }
-        }
-
         vm->stack[vm->sp++] = vm->stack[slot];
         VM_DISPATCH_SAFE();
+    }
+
+OP_LOCAL_STEP:
+    {
+        Value *local = &vm->stack[vm->bp + code[pc]];
+        if (vm->comp_sp == 0 && IS_NUM(*local))
+        {
+            local->data.number += code[pc + 2] == 5 ? 1.0 : -1.0;
+            pc += 5;
+            VM_DISPATCH_SAFE();
+        }
+        goto OP_LOAD_LOCAL;
+    }
+
+OP_LOCAL_ADD:
+    {
+        Value *left = &vm->stack[vm->bp + code[pc]];
+        if (vm->comp_sp == 0)
+        {
+            Value right = vm->stack[vm->bp + code[pc + 2]];
+            if (IS_NUM(*left) && IS_NUM(right))
+            {
+                left->data.number += AS_NUM(right);
+                pc += 7;
+                VM_DISPATCH_SAFE();
+            }
+            if (IS_LIST(*left))
+            {
+                _vm_listAppendValue(AS_LIST(*left), right);
+                pc += 7;
+                VM_DISPATCH_SAFE();
+            }
+        }
+        goto OP_LOAD_LOCAL;
     }
 
 OP_LOAD_SUPER:

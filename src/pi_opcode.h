@@ -71,6 +71,9 @@ typedef enum
     OP_GET_SLOT = 0x51,
     OP_SET_SLOT = 0x52,
     OP_SWITCH_COMPARE = 0x53,
+    /* The following original instructions remain in bytecode as fallbacks. */
+    OP_LOCAL_STEP = 0x54,
+    OP_LOCAL_ADD = 0x55,
 
 } OpCode;
 
@@ -108,6 +111,7 @@ static inline int _operand_count(uint8_t op)
     case OP_PUSH_LIST:
     case OP_PUSH_MAP:
     case OP_PUSH_SET:
+    case OP_PUSH_TUPLE:
     case OP_PUSH_CLOSURE:
     case OP_GET_MEMBER:
     case OP_SET_MEMBER:
@@ -124,6 +128,8 @@ static inline int _operand_count(uint8_t op)
     case OP_STORE_GLOBAL:
     case OP_LOAD_GLOBAL:
     case OP_LOAD_LOCAL:
+    case OP_LOCAL_STEP:
+    case OP_LOCAL_ADD:
     case OP_STORE_LOCAL:
     case OP_CALL_FUNCTION:
     case OP_CALL_FUNCTION_KW:

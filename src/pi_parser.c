@@ -1250,6 +1250,7 @@ void parse(Parser *parser)
     }
 
     emit(parser->comp, OP_HALT);
+    optimize_localUpdates(parser->comp);
 
     // Runtime diagnostics need the global instruction metadata even when
     // debug disassembly is disabled.

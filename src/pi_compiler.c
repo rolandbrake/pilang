@@ -123,6 +123,8 @@ static const char *op_names[] = {
     [0x51] = "GET_SLOT",
     [0x52] = "SET_SLOT",
     [0x53] = "SWITCH_COMPARE",
+    [0x54] = "LOCAL_STEP",
+    [0x55] = "LOCAL_ADD",
 };
 
 static Context *_create_context(bool is_function, List *code, char *fun_name)
@@ -732,6 +734,43 @@ int loop_depth(Compiler *comp)
     return _current_loop(comp)->depth;
 }
 
+/* Preserve instruction offsets and the original fallback instructions. */
+void optimize_localBytecode(List *bytecode)
+{
+    uint8_t *code = (uint8_t *)bytecode->data;
+    int length = bytecode->size;
+    for (int offset = 0; offset < length;)
+    {
+        uint8_t op = code[offset];
+        if (op == OP_LOAD_LOCAL && offset + 1 < length)
+        {
+            uint8_t local = code[offset + 1];
+            if (offset + 5 < length && code[offset + 2] == OP_UNARY &&
+                (code[offset + 3] == 5 || code[offset + 3] == 6) &&
+                code[offset + 4] == OP_STORE_LOCAL && code[offset + 5] == local)
+                code[offset] = OP_LOCAL_STEP;
+            else if (offset + 7 < length && code[offset + 2] == OP_LOAD_LOCAL &&
+                     code[offset + 4] == OP_BINARY && code[offset + 5] == 0 &&
+                     code[offset + 6] == OP_STORE_LOCAL && code[offset + 7] == local)
+                code[offset] = OP_LOCAL_ADD;
+        }
+        offset += 1 + _operand_count(op);
+    }
+}
+
+void optimize_localUpdates(Compiler *comp)
+{
+    optimize_localBytecode(comp->code);
+    uint8_t *code = (uint8_t *)comp->code->data;
+    List *instrs = comp->current->instrs;
+    for (int i = 0; i < instrs->size; i++)
+    {
+        Instruction *instr = _list_getAt(instrs, i);
+        if (instr->opcode == OP_LOAD_LOCAL && instr->offset < comp->code->size)
+            instr->opcode = (OpCode)code[instr->offset];
+    }
+}
+
 static bool _code_usesLocalSlot(List *code, uint8_t slot)
 {
     uint8_t *bytecode = (uint8_t *)code->data;
@@ -741,7 +780,8 @@ static bool _code_usesLocalSlot(List *code, uint8_t slot)
     {
         uint8_t op = bytecode[i++];
 
-        if ((op == OP_LOAD_LOCAL || op == OP_STORE_LOCAL) &&
+        if ((op == OP_LOAD_LOCAL || op == OP_STORE_LOCAL ||
+             op == OP_LOCAL_STEP || op == OP_LOCAL_ADD) &&
             i < length && bytecode[i] == slot)
             return TRUE;
 
@@ -776,6 +816,7 @@ void pop_function(Compiler *comp, int params)
         int uv_size = LIST_SIZE(comp->current->upvalues);
         List *upvalues = comp->current->upvalues;
 
+        optimize_localUpdates(comp);
         ObjCode *code = (ObjCode *)new_code(comp->code);
 
         code->need_args = _code_usesLocalSlot(comp->code, (uint8_t)params);
@@ -1172,6 +1213,8 @@ void dis(Compiler *comp)
             case OP_STORE_LOCAL:
             case OP_LOAD_GLOBAL:
             case OP_LOAD_LOCAL:
+            case OP_LOCAL_STEP:
+            case OP_LOCAL_ADD:
             case OP_LOAD_UPVALUE:
             case OP_STORE_UPVALUE:
             case OP_BINARY:
@@ -1274,6 +1317,8 @@ void dis(Compiler *comp)
             case OP_STORE_LOCAL:
             case OP_LOAD_GLOBAL:
             case OP_LOAD_LOCAL:
+            case OP_LOCAL_STEP:
+            case OP_LOCAL_ADD:
             case OP_LOAD_UPVALUE:
             case OP_STORE_UPVALUE:
             case OP_BINARY:

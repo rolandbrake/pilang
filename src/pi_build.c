@@ -148,6 +148,28 @@ static bool _write_string(FILE *file, const char *chars, size_t length)
            fwrite(chars, 1, length, file) == length;
 }
 
+/* Store baseline bytecode so ABI-1 runtimes can still read .px files. */
+static bool _write_bytecode(FILE *file, const List *code)
+{
+    const uint8_t *bytes = (const uint8_t *)code->data;
+    int start = 0;
+    for (int offset = 0; offset < code->size;)
+    {
+        uint8_t op = bytes[offset];
+        if (op == OP_LOCAL_STEP || op == OP_LOCAL_ADD)
+        {
+            size_t count = (size_t)(offset - start);
+            if (fwrite(bytes + start, 1, count, file) != count ||
+                fputc(OP_LOAD_LOCAL, file) == EOF)
+                return FALSE;
+            start = offset + 1;
+        }
+        offset += 1 + _operand_count(op);
+    }
+    size_t count = (size_t)(code->size - start);
+    return fwrite(bytes + start, 1, count, file) == count;
+}
+
 static bool _write_code(FILE *file, const ObjCode *code)
 {
     if (!code || !code->data || code->data->size > UINT32_MAX)
@@ -161,7 +183,7 @@ static bool _write_code(FILE *file, const ObjCode *code)
     if (!_write_uint(file, code->data->size, 4) ||
         !_write_uint(file, flags, 1)            ||
         !_write_uint(file, param_count, 4)      ||
-        fwrite(code->data->data, 1, (size_t)code->data->size, file) != (size_t)code->data->size)
+        !_write_bytecode(file, code->data))
         return FALSE;
 
     for (uint32_t i = 0; i < param_count; i++)
@@ -210,7 +232,7 @@ bool px_writeModulePayload(FILE *file, const List *code,
     if (!_write_uint(file, code->size, 4)      ||
         !_write_uint(file, constants->size, 4) ||
         !_write_uint(file, names->size, 4)     ||
-        fwrite(code->data, 1, (size_t)code->size, file) != (size_t)code->size)
+        !_write_bytecode(file, code))
         return FALSE;
 
     for (int i = 0; i < constants->size; i++)
@@ -311,6 +333,7 @@ static ObjCode *_read_code(FILE *file)
         return NULL;
     }
     bytecode->size = (int)bytecode_size;
+    optimize_localBytecode(bytecode);
 
     ObjCode *code = (ObjCode *)new_code(bytecode);
     code->need_args = (flags & 1) != 0;
@@ -399,6 +422,7 @@ bool px_readModulePayload(FILE *file, PX_ModulePayload *payload)
     if (!_read_bytes(file, payload->code->data, (size_t)bytecode_size))
         goto failed;
     payload->code->size = (int)bytecode_size;
+    optimize_localBytecode(payload->code);
 
     for (uint32_t i = 0; i < constant_count; i++)
     {
