@@ -21,7 +21,7 @@ const PIXEL_SCALE = 255
 const DATA_DIR = fs.join(fs.abspath("."), "../datasets/MNIST")
 
 fun row_to_sample(row) {
-    let fields = string.split(trim(row), ",")
+    let fields = string.split(trim(row), ",") 
 
     assert(#fields == 785,
            "MNIST CSV rows should have 1 label and 784 pixels")
@@ -100,9 +100,7 @@ fun batch(samples, start, batch_size) {
 
 fun demo(limit = 6) {
     let samples = read_train(limit)
-
     let ctx = draw.canvas(400, 400, "MNIST demo")
-
     let chart = plot.chart(ctx)
 
     chart.title("MNIST Samples")

@@ -74,6 +74,7 @@ typedef enum
     /* The following original instructions remain in bytecode as fallbacks. */
     OP_LOCAL_STEP = 0x54,
     OP_LOCAL_ADD = 0x55,
+    OP_LOCAL_CONST_BINARY = 0x56,
 
 } OpCode;
 
@@ -130,6 +131,7 @@ static inline int _operand_count(uint8_t op)
     case OP_LOAD_LOCAL:
     case OP_LOCAL_STEP:
     case OP_LOCAL_ADD:
+    case OP_LOCAL_CONST_BINARY:
     case OP_STORE_LOCAL:
     case OP_CALL_FUNCTION:
     case OP_CALL_FUNCTION_KW:

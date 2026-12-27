@@ -1,0 +1,30 @@
+import lang
+import tensor.{tensor}
+
+fun add_three(value) { return value + 3 }
+fun subtract_three(value) { return value - 3 }
+fun multiply_three(value) { return value * 3 }
+fun divide_three(value) { return value / 3 }
+fun modulo_three(value) { return value % 3 }
+fun arguments_plus_three(value) { return args + 3 }
+
+class AddThree {
+    compute(op, other) {
+        if op == lang.OP_ADD { return other + 10 }
+    }
+}
+
+assert(add_three(5) == 8, "numeric addition")
+assert(subtract_three(8) == 5, "numeric subtraction")
+assert(multiply_three(4) == 12, "numeric multiplication")
+assert(divide_three(12) == 4, "numeric division")
+assert(modulo_three(8) == 2, "numeric modulo")
+assert(add_three(true) == 4, "boolean operands use the generic path")
+assert(add_three("x") == "x3", "string operands use the generic path")
+assert(add_three([1]) == [1, 3], "list operands use the generic path")
+let shifted = add_three(tensor([1, 2]))
+assert(shifted[0] == 4 && shifted[1] == 5, "tensor operands use the generic path")
+assert(add_three(AddThree()) == 13, "overloaded operators use the generic path")
+assert(arguments_plus_three(5) == [5, 3], "implicit args is still detected")
+assert([add_three(x) : x in 0..3] == [3, 4, 5],
+       "calls inside comprehensions preserve their local slots")

@@ -96,6 +96,7 @@ static const char *_opcode_profileName(uint8_t opcode)
         [OP_LOAD_LOCAL] = "LOAD_LOCAL",
         [OP_LOCAL_STEP] = "LOCAL_STEP",
         [OP_LOCAL_ADD] = "LOCAL_ADD",
+        [OP_LOCAL_CONST_BINARY] = "LOCAL_CONST_BINARY",
         [OP_JUMP] = "JUMP",
         [OP_JUMP_IF_FALSE] = "JUMP_IF_FALSE",
         [OP_RETURN_NIL] = "RETURN_NIL",
@@ -1943,6 +1944,7 @@ void vm_run(VM *vm)
         [OP_LOAD_LOCAL] = VM_TARGET(OP_LOAD_LOCAL),
         [OP_LOCAL_STEP] = VM_TARGET(OP_LOCAL_STEP),
         [OP_LOCAL_ADD] = VM_TARGET(OP_LOCAL_ADD),
+        [OP_LOCAL_CONST_BINARY] = VM_TARGET(OP_LOCAL_CONST_BINARY),
         [OP_LOAD_SUPER] = VM_TARGET(OP_LOAD_SUPER),
         [OP_STORE_LOCAL] = VM_TARGET(OP_STORE_LOCAL),
         [OP_POP] = VM_TARGET(OP_POP),
@@ -2172,6 +2174,24 @@ OP_LOCAL_ADD:
             {
                 _vm_listAppendValue(AS_LIST(*left), right);
                 pc += 7;
+                VM_DISPATCH_SAFE();
+            }
+        }
+        goto OP_LOAD_LOCAL;
+    }
+
+OP_LOCAL_CONST_BINARY:
+    {
+        uint8_t op = code[pc + 5];
+        if (vm->comp_sp == 0)
+        {
+            int index = (code[pc + 2] << 8) | code[pc + 3];
+            Value left = vm->stack[vm->bp + code[pc]];
+            Value right = constants_data[index];
+            if (IS_NUM(left) && IS_NUM(right))
+            {
+                PUSH(_op_binaryNum(op, AS_NUM(left), AS_NUM(right)));
+                pc += 6;
                 VM_DISPATCH_SAFE();
             }
         }

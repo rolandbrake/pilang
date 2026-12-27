@@ -156,7 +156,7 @@ static bool _write_bytecode(FILE *file, const List *code)
     for (int offset = 0; offset < code->size;)
     {
         uint8_t op = bytes[offset];
-        if (op == OP_LOCAL_STEP || op == OP_LOCAL_ADD)
+        if (op == OP_LOCAL_STEP || op == OP_LOCAL_ADD || op == OP_LOCAL_CONST_BINARY)
         {
             size_t count = (size_t)(offset - start);
             if (fwrite(bytes + start, 1, count, file) != count ||

@@ -125,6 +125,7 @@ static const char *op_names[] = {
     [0x53] = "SWITCH_COMPARE",
     [0x54] = "LOCAL_STEP",
     [0x55] = "LOCAL_ADD",
+    [0x56] = "LOCAL_CONST_BINARY",
 };
 
 static Context *_create_context(bool is_function, List *code, char *fun_name)
@@ -753,6 +754,9 @@ void optimize_localBytecode(List *bytecode)
                      code[offset + 4] == OP_BINARY && code[offset + 5] == 0 &&
                      code[offset + 6] == OP_STORE_LOCAL && code[offset + 7] == local)
                 code[offset] = OP_LOCAL_ADD;
+            else if (offset + 6 < length && code[offset + 2] == OP_LOAD_CONST &&
+                     code[offset + 5] == OP_BINARY && code[offset + 6] <= 13)
+                code[offset] = OP_LOCAL_CONST_BINARY;
         }
         offset += 1 + _operand_count(op);
     }
@@ -781,7 +785,7 @@ static bool _code_usesLocalSlot(List *code, uint8_t slot)
         uint8_t op = bytecode[i++];
 
         if ((op == OP_LOAD_LOCAL || op == OP_STORE_LOCAL ||
-             op == OP_LOCAL_STEP || op == OP_LOCAL_ADD) &&
+             op == OP_LOCAL_STEP || op == OP_LOCAL_ADD || op == OP_LOCAL_CONST_BINARY) &&
             i < length && bytecode[i] == slot)
             return TRUE;
 
@@ -1215,6 +1219,7 @@ void dis(Compiler *comp)
             case OP_LOAD_LOCAL:
             case OP_LOCAL_STEP:
             case OP_LOCAL_ADD:
+            case OP_LOCAL_CONST_BINARY:
             case OP_LOAD_UPVALUE:
             case OP_STORE_UPVALUE:
             case OP_BINARY:
@@ -1319,6 +1324,7 @@ void dis(Compiler *comp)
             case OP_LOAD_LOCAL:
             case OP_LOCAL_STEP:
             case OP_LOCAL_ADD:
+            case OP_LOCAL_CONST_BINARY:
             case OP_LOAD_UPVALUE:
             case OP_STORE_UPVALUE:
             case OP_BINARY:

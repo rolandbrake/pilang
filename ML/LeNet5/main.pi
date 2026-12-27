@@ -40,9 +40,6 @@ fun cache_features(model, samples, drop_images = true) {
     }
 
 
-    if drop_images
-        sys.gc()
-
     return cached
 }
 
@@ -59,10 +56,10 @@ fun accuracy_features(model, samples) {
 
 
 fun train(model, samples, test_samples, epochs = 5, learning_rate = 0.03) {
-    let steps = []
-    let losses = []
-    let train_accs = []
-    let test_accs = []
+    let steps = [],
+        losses = [],
+        train_accs = [],
+        test_accs = []
 
     for epoch in range(epochs) {
         let total_loss = 0
