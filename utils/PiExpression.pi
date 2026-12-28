@@ -27,7 +27,7 @@ class PiExpression {
     }
 
     indent(indent) {
-        return indent > 0 ? " " * indent : ""
+        return indent > 0 ? "\t" * (indent / 2) : ""
     }
 
     // Text the hash is computed from. JSON.stringify(this) has no Pilang

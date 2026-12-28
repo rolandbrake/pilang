@@ -1,0 +1,38 @@
+import PiExpression
+
+class PiComprehensionExpression : PiExpression {
+    constructor(start, result, iterators, conditions, end) {
+        super(start, end)
+        this.result = result
+        this.iterators = iterators
+        this.conditions = conditions
+    }
+
+    format(indent = 0) {
+        let iters = []
+        for item in this.iterators {
+            const text = item.name.value + " in " + item.iterable.format(0)
+            iters.push(text)
+        }
+        let conds = []
+        for condition in this.conditions {
+            const text = condition.format(0)
+            conds.push(text)
+        }
+        return this.indent(indent) + "[" + this.result.format(0) + " : " + iters.join(", ") + (len(conds) > 0 ? " : " + conds.join(", ") : "") + "]"
+    }
+
+    minify(context = nil) {
+        let iters = []
+        for item in this.iterators {
+            const text = context.setValue(item.name.value) + " in " + item.iterable.minify(context)
+            iters.push(text)
+        }
+        let conds = []
+        for condition in this.conditions {
+            const text = condition.minify(context)
+            conds.push(text)
+        }
+        return "[" + this.result.minify(context) + ":" + iters.join(",") + (len(conds) > 0 ? ":" + conds.join(",") : "") + "]"
+    }
+}

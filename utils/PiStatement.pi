@@ -24,7 +24,7 @@ class PiStatement {
     }
 
     indent(indent) {
-        return indent > 0 ? " " * indent : ""
+        return indent > 0 ? "\t" * (indent / 2) : ""
     }
 
     /*

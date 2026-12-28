@@ -19,8 +19,8 @@ class PiSwitchStatement : PiStatement {
             ) +
             this.indent(indent) +
             "switch " +
-            this._value.format(0) +
-            " {" +
+            (this._value != nil ? this._value.format(0) + " " : "") +
+            "{" +
             this.formatComments(
                 this._switchToken,
                 indent,
@@ -65,7 +65,7 @@ class PiSwitchStatement : PiStatement {
     minify(context = nil) {
         let result =
             "switch " +
-            this._value.minify(context) +
+            (this._value != nil ? this._value.minify(context) : "") +
             "{"
 
         for entry in this._cases {

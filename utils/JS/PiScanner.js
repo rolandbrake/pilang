@@ -204,8 +204,6 @@ export default class PiScanner {
           this.addToken(TokenType.POWER);
         } else if (this.match("=")) {
           this.addToken(TokenType.MULT_ASSIGN);
-        } else if (this.match(".")) {
-          this.addToken(TokenType.DOT_PROD);
         } else this.addToken(TokenType.MULT);
         break;
       case "@":
@@ -270,13 +268,20 @@ export default class PiScanner {
       case '"':
       case "'":
         let _ch = this.ch;
-        while (!this.match(_ch)) {
-          this.next();
-          if (this.match("\n")) {
+        let closed = false;
+        while (!this.isAtEnd()) {
+          const ch = this.next();
+          if (ch === "\\" && !this.isAtEnd()) {
+            this.next();
+          } else if (ch === _ch) {
+            closed = true;
+            break;
+          } else if (ch === "\n") {
             this.line++;
             this.column = 1;
-          } else if (this.isAtEnd()) this.error("Unterminated String");
+          }
         }
+        if (!closed) this.error("Unterminated String");
         this.addToken(
           TokenType.STR,
           this.source.substring(this.start, this.current)
@@ -289,8 +294,10 @@ export default class PiScanner {
           this.decimal();
           this.addToken(
             TokenType.NUM,
-            parseFloat(this.source.substring(this.start, this.current))
+            this.source.substring(this.start, this.current)
           );
+        } else if (this.ch === "*") {
+          this.addToken(this.match("=") ? TokenType.DOT_PROD_ASSIGN : TokenType.DOT_PROD);
         } else if (this.ch === ".") {
           this.ch = this.next();
           if (this.ch === ".") this.addToken(TokenType.ELLIPSIS);
@@ -343,22 +350,29 @@ export default class PiScanner {
               if (this.isDigit(this.peek())) this.decimal();
               this.addToken(
                 TokenType.NUM,
-                parseFloat(this.source.substring(this.start, this.current))
+                this.source.substring(this.start, this.current)
               );
+            } else if (this.peek() === "e" || this.peek() === "E") {
+              this.decimal();
+              this.addToken(TokenType.NUM, this.source.substring(this.start, this.current));
             } else if (this.isDigit(this.peek()))
               this.error(
                 "leading zeros in decimal integer literals are not permitted"
               );
             else this.addToken(TokenType.NUM, 0);
           } else {
-            while (this.isDigit(this.peek())) this.ch = this.next();
+            while (this.isDigit(this.peek()) || this.peek() === "_") {
+              if (this.peek() === "_" && !this.isDigit(this.peek(1)))
+                this.error("numeric separator must be followed by a digit");
+              this.next();
+            }
             if (this.peek() === "." && this.peek(1) !== ".") {
               this.ch = this.next();
               if (this.isDigit(this.peek())) this.decimal();
-            }
+            } else this.decimal();
             this.addToken(
               TokenType.NUM,
-              parseFloat(this.source.substring(this.start, this.current))
+              this.source.substring(this.start, this.current)
             );
           }
         } else if (this.isAlpha(this.ch)) {
@@ -530,15 +544,20 @@ export default class PiScanner {
   }
 
   decimal() {
-    while (this.isDigit(this.peek())) this.ch = this.next();
+    const digits = () => {
+      while (this.isDigit(this.peek())) {
+        this.next();
+        if (this.peek() === "_") {
+          if (!this.isDigit(this.peek(1))) this.error("numeric separator must be followed by a digit");
+          this.next();
+        }
+      }
+    };
+    digits();
     if (this.match("eE")) {
-      if (this.match("+-")) {
-        this.ch = this.next();
-        if (!this.isDigit(this.peek())) this.error("invalid decimal literal");
-        while (this.isDigit(this.peek())) this.next();
-      } else if (!this.isDigit(this.peek()))
-        this.error("invalid decimal literal");
-      while (this.isDigit(this.peek())) this.ch = this.next();
+      this.match("+-");
+      if (!this.isDigit(this.peek())) this.error("invalid decimal literal");
+      digits();
     }
   }
 

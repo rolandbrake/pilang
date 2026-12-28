@@ -1,33 +1,30 @@
-import draw
-import plot3d
-import tensor:t
-import math.{sin, cos, sqrt, exp}
+import draw.{canvas},
+       plot3d.{chart, surface, title, xlabel, ylabel, zlabel, show},
+       tensor.{zeros},
+       math.{sin, cos, sqrt, exp}
 
-let ctx = draw.canvas(600, 600, "Surface Plot - Ripple")
-let chart = plot3d.chart(ctx)
+ctx = canvas(600, 600, "Surface Plot - Ripple")
+crt = chart(ctx)
 
-let size = 56
-let z = t.zeros([size, size])
+size = 56
+z = zeros([size, size])
 
 for r in 0..size {
     for c in 0..size {
-
-        let x = (c - size / 2) / 5
-        let y = (r - size / 2) / 5
+        let x = (c - size / 2) / 5,
+            y = (r - size / 2) / 5
 
         let d = sqrt(x * x + y * y)
 
-        // Ripple surface with soft falloff
         z[r, c] = sin(d * 2.5) * exp(-d * 0.18)
     }
 }
 
-plot3d.surface(chart, z)
+surface(crt, z)
+    .title("Damped Ripple Surface")
+    .xlabel("X axis")
+    .ylabel("Y axis")
+    .zlabel("Z axis")
+    .show()
 
-plot3d.title(chart, "Damped Ripple Surface")
-plot3d.xlabel(chart, "X axis")
-plot3d.ylabel(chart, "Y axis")
-plot3d.zlabel(chart, "Z axis")
-
-plot3d.show(chart)
-draw.run(ctx)
+ctx.run()

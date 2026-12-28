@@ -13,8 +13,8 @@ export default class PiSwitchStatement extends PiStatement {
     let result = this.formatComments(this._switchToken, indent, "leading");
     result += this.indent(indent);
     result += "switch ";
-    result += this._value.format(0);
-    result += " {";
+    if (this._value) result += this._value.format(0) + " ";
+    result += "{";
     result += this.formatComments(this._switchToken, indent, "trailing");
 
     for (const entry of this._cases) {
@@ -41,7 +41,7 @@ export default class PiSwitchStatement extends PiStatement {
   }
 
   minify(context) {
-    let result = "switch " + this._value.minify(context) + "{";
+    let result = "switch " + (this._value ? this._value.minify(context) : "") + "{";
     for (const entry of this._cases) {
       result += entry.defaultToken ? "_:" : entry.label.minify(context) + ":";
       result += entry.body.minify(context);

@@ -35,6 +35,8 @@ import PiFillExpression
 import PiImportStatement
 import PiClassStatement
 import PiSwitchStatement
+import PiCommaAssignmentStatement
+import PiComprehensionExpression
 
 // Token type groups. accept()/check() take a single type or a list of types.
 const _ASSIGN_OPS = [
@@ -142,7 +144,7 @@ class PiParser {
     }
 
     Variable() {
-        const name = this.consume(TokenType.ID, "Expect variable name")
+        const name = this.consume([TokenType.ID, TokenType["INF"], TokenType["NAN"]], "Expect variable name")
         let eqToken = nil
         let initializer = nil
         if this.accept(TokenType.ASSIGN) {
@@ -312,6 +314,9 @@ class PiParser {
     }
 
     Statement() {
+        if this.isCommaAssignment() {
+            return this.CommaAssignmentStatement()
+        }
         if this.accept(TokenType.LBRACE) {
             // Look ahead: "{ key: ..." is an object literal, anything else a block.
             const saved = this.current
@@ -353,6 +358,45 @@ class PiParser {
             return this.ImportStatement()
         }
         return this.ExpressionStatement()
+    }
+
+    // A comma-separated assignment has identifier targets only. Keeping this
+    // lookahead separate prevents commas in ordinary expressions from being
+    // interpreted as destructuring.
+    isCommaAssignment() {
+        if !this.check(TokenType.ID) {
+            return false
+        }
+
+        const saved = this.current
+        this.next()
+        let hasComma = false
+        while this.accept(TokenType.COMMA) {
+            hasComma = true
+            if !this.check(TokenType.ID) {
+                this.current = saved
+                return false
+            }
+            this.next()
+        }
+
+        const result = hasComma && this.check(TokenType.ASSIGN)
+        this.current = saved
+        return result
+    }
+
+    CommaAssignmentStatement() {
+        let targets = [PiVariable(this.consume(TokenType.ID, "Expect identifier in destructuring assignment."))]
+        while this.accept(TokenType.COMMA) {
+            targets.push(PiVariable(this.consume(TokenType.ID, "Expect identifier after ','.")))
+        }
+
+        this.consume(TokenType.ASSIGN, "Expect '=' after destructuring targets.")
+        let expressions = [this.AssignmentExpression()]
+        while this.accept(TokenType.COMMA) {
+            expressions.push(this.AssignmentExpression())
+        }
+        return PiCommaAssignmentStatement(targets, expressions, this.optionalSemicolon())
     }
 
     // Called with the "{" already consumed.
@@ -419,7 +463,7 @@ class PiParser {
 
     SwitchStatement() {
         const switchToken = this.previous()
-        const value = this.Expression()
+        const value = this.check(TokenType.LBRACE) ? nil : this.Expression()
         this.consume(TokenType.LBRACE, "Expect '{' before switch cases.")
 
         let cases = []
@@ -608,7 +652,7 @@ class PiParser {
             const operator = this.previous()
             const right = this.AssignmentExpression()
 
-            if expression is PiVariable {
+            if expression is PiVariable || (operator.type == TokenType.ASSIGN && (expression is PiListExpression || expression is PiTupleExpression)) {
                 return PiBinaryExpression(expression, operator, right)
             }
             this.fail("Invalid assignment target", expression.getLine(), expression.getColumn())
@@ -806,7 +850,7 @@ class PiParser {
                 return PiLiteralExpression(Token(TokenType.NUM, negated, number.line, number.column))
             }
 
-            const expression = this.MemberExpression()
+            const expression = this.UnaryExpression()
             if ((operator.type == TokenType.INCR || operator.type == TokenType.DECR) && (expression is PiFunctionExpression || expression is PiLiteralExpression)) {
                 this.fail("Increment/Decrement operations cannot be applied to calls or literals.", this.last.line, this.last.column)
             }
@@ -829,6 +873,9 @@ class PiParser {
         let expression = this.PrimaryExpression()
 
         while true {
+            if this.peek().line > this.previous().line && !this.check(TokenType.DOT) {
+                break
+            }
             if this.accept(TokenType.DOT) {
                 const dot = this.previous()
                 const name = PiLiteralExpression(this.next())
@@ -908,22 +955,21 @@ class PiParser {
         return this.AssignmentExpression()
     }
 
-    // Rest of a comma-separated index list after the first element.
-    sequenceFrom(first) {
-        let expressions = [first]
-        while true {
+    SliceExpression() {
+        let expressions = [this.SliceItem()]
+        while this.accept(TokenType.COMMA) {
             if this.check(TokenType.RBRACKET) {
                 break
             }
-            expressions.push(this.SliceExpression())
-            if !this.accept(TokenType.COMMA) {
-                break
-            }
+            expressions.push(this.SliceItem())
         }
-        return PiSequenceExpression(expressions)
+        return len(expressions) == 1 ? expressions[0] : PiSequenceExpression(expressions)
     }
 
-    SliceExpression() {
+    SliceItem() {
+        if this.accept(TokenType.ELLIPSIS) {
+            return PiLiteralExpression(this.previous())
+        }
         let start = nil
         let end = nil
         let step = nil
@@ -937,29 +983,22 @@ class PiParser {
 
         if this.accept(TokenType.COLON) {
             lastToken = this.previous()
-            if !this.check(TokenType.RBRACKET) && !this.check(TokenType.COLON) {
+            if !this.check(TokenType.RBRACKET) && !this.check(TokenType.COLON) && !this.check(TokenType.COMMA) {
                 end = this.ConditionalExpression()
                 lastToken = end.getLastToken()
             }
             if this.accept(TokenType.COLON) {
                 lastToken = this.previous()
-                if !this.check(TokenType.RBRACKET) {
+                if !this.check(TokenType.RBRACKET) && !this.check(TokenType.COMMA) {
                     step = this.ConditionalExpression()
                     lastToken = step.getLastToken()
                 }
             }
         } else {
-            if this.accept(TokenType.COMMA) {
-                return this.sequenceFrom(start)
-            }
             return start
         }
 
-        const sliceExpr = PiSliceExpression(startToken, lastToken, start, end, step)
-        if this.accept(TokenType.COMMA) {
-            return this.sequenceFrom(sliceExpr)
-        }
-        return sliceExpr
+        return PiSliceExpression(startToken, lastToken, start, end, step)
     }
 
     // True if the "(" just consumed starts "(params) ->". Looks for the
@@ -990,6 +1029,9 @@ class PiParser {
     }
 
     PrimaryExpression() {
+        if this.accept([TokenType["INF"], TokenType["NAN"]]) {
+            return PiVariable(this.previous())
+        }
         if this.accept(_LITERAL_TYPES) {
             return PiLiteralExpression(this.previous())
         }
@@ -1077,6 +1119,9 @@ class PiParser {
         }
 
         const first = this.ListItem(false)
+        if this.accept(TokenType.COLON) {
+            return this.ListComprehension(startToken, first)
+        }
         if !this.accept(TokenType.COMMA) {
             const endToken = this.consume(TokenType.RBRACKET, "Expect ']' at the end of list literal.")
             return PiListExpression(startToken, [first], [], endToken)
@@ -1093,6 +1138,61 @@ class PiParser {
         }
         const endToken = this.consume(TokenType.RBRACKET, "Expect ']' at the end of list literal.")
         return PiListExpression(startToken, elements, commas, endToken)
+    }
+
+    ListComprehension(startToken, result) {
+        let iterators = []
+        while true {
+            const name = this.consume(TokenType.ID, "Expect comprehension iterator name.")
+            this.consume(TokenType.IN, "Expect 'in' after comprehension iterator.")
+            const iterable = this.ComprehensionPart()
+            iterators.push({name: name, iterable: iterable})
+            if !this.accept(TokenType.COMMA) {
+                break
+            }
+        }
+        let conditions = []
+        if this.accept(TokenType.COLON) {
+            conditions.push(this.ComprehensionPart())
+            while this.accept(TokenType.COMMA) {
+                conditions.push(this.ComprehensionPart())
+            }
+        }
+        const end = this.consume(TokenType.RBRACKET, "Expect ']' after comprehension.")
+        return PiComprehensionExpression(startToken, result, iterators, conditions, end)
+    }
+
+    // The compiler treats top-level ':' and ',' as comprehension separators.
+    ComprehensionPart() {
+        let i = this.current
+        let depth = 0
+        let ternary = 0
+        while this.tokens[i].type != TokenType.EOF {
+            const t = this.tokens[i].type
+            if depth == 0 {
+                if t == TokenType.QUESTION {
+                    ternary += 1
+                } elif t == TokenType.COLON && ternary > 0 {
+                    ternary -= 1
+                } elif (t == TokenType.COLON || t == TokenType.COMMA || t == TokenType.RBRACKET) && ternary == 0 {
+                    break
+                }
+            }
+            if t == TokenType.LPAREN || t == TokenType.LBRACKET || t == TokenType.LBRACE {
+                depth += 1
+            } elif t == TokenType.RPAREN || t == TokenType.RBRACKET || t == TokenType.RBRACE {
+                depth -= 1
+            }
+            i += 1
+        }
+        const savedType = this.tokens[i].type
+        this.tokens[i].type = TokenType.EOF
+        const expression = this.Expression()
+        this.tokens[i].type = savedType
+        if this.current != i {
+            this.fail("Invalid comprehension expression.", this.peek().line, this.peek().column)
+        }
+        return expression
     }
 
     ListItem(allowFill) {

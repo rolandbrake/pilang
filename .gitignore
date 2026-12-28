@@ -31,6 +31,7 @@ builtin/draw3d/generated_shaders.h
 # web files
 *.js
 !utils/js/*.js
+!utils/JS/*.js
 *.html
 !resources/web-package.html
 

@@ -190,6 +190,7 @@ const BUILTINS = [
   "min",
   "mkdir",
   "mode",
+  "module",
   "mouse",
   "move",
   "mult",
@@ -382,7 +383,8 @@ export default class PiMinifier {
       const tokens = scanner.scanTokens();
       const parser = new PiParser();
       const statements = parser.parse(tokens);
-      const context = new PiContext(builtins);
+      // Parameter names and exports are observable outside this source file.
+      const context = new PiContext(builtins, false);
       return {
         success: true,
         code: statements.minify(context),

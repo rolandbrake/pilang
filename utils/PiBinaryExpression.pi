@@ -103,7 +103,7 @@ class PiBinaryExpression : PiExpression {
         }
         const op = this.name
 
-        if this.type == TokenType.IN || this.type == TokenType.IS || this.type == TokenType.PIPELINE {
+        if this.type == TokenType.IN || this.type == TokenType.IS || this.name == "and" || this.name == "or" {
             return left + " " + op + " " + right
         }
 

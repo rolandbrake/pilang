@@ -27,7 +27,8 @@ class PiFunctionExpression : PiExpression {
             s += this._args[i].format(0, comments)
             if i < length - 1 {
                 if length > 4 {
-                    s += ",\n " + this.indent(this._start.column - 4)
+                    const alignment = this._start.column - 4
+                    s += ",\n " + (alignment > 0 ? " " * alignment : "")
                 } else {
                     s += ", "
                 }

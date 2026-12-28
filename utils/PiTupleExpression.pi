@@ -26,7 +26,8 @@ class PiTupleExpression : PiExpression {
         let parts = []
 
         for expr in this._elements {
-            parts.push(expr.format(0).trim())
+            const text = expr.format(0).trim()
+            parts.push(text)
         }
 
         let result = prefix + "(" + parts.join(", ")
@@ -49,7 +50,8 @@ class PiTupleExpression : PiExpression {
         let parts = []
 
         for expr in this._elements {
-            parts.push(expr.minify(context))
+            const text = expr.minify(context)
+            parts.push(text)
         }
 
         let result = "(" + parts.join(",")

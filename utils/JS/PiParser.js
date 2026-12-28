@@ -34,6 +34,8 @@ import PiFillExpression from "./PiFillExpression.js";
 import PiImportStatement from "./PiImportStatement.js";
 import PiClassStatement from "./PiClassStatement.js";
 import PiSwitchStatement from "./PiSwitchStatement.js";
+import PiCommaAssignmentStatement from "./PiCommaAssignmentStatement.js";
+import PiComprehensionExpression from "./PiComprehensionExpression.js";
 
 export default class PiParser {
   FunctionDeclarations() {
@@ -136,7 +138,8 @@ export default class PiParser {
    */
   Variable() {
     // Parse the variable name
-    let name = this.consume(TokenType.ID, "Expect variable name");
+    let name = this.match(TokenType.ID, TokenType.INF, TokenType.NAN)
+      ? this.previous() : this.consume(TokenType.ID, "Expect variable name");
 
     // Parse the optional assignment expression
     let eqToken = null;
@@ -385,6 +388,7 @@ export default class PiParser {
   }
 
   Statement() {
+    if (this.isCommaAssignment()) return this.CommaAssignmentStatement();
     if (this.match(TokenType.LBRACE)) {
       // Look ahead to check if it's an object literal (key: value format)
       const current = this.current; // Save current position
@@ -428,6 +432,29 @@ export default class PiParser {
     } else if (this.match(TokenType.IMPORT)) {
       return this.ImportStatement();
     } else return this.ExpressionStatement();
+  }
+
+  isCommaAssignment() {
+    let index = this.current;
+    if (this.tokens[index++].type !== TokenType.ID) return false;
+    let hasComma = false;
+    while (this.tokens[index].type === TokenType.COMMA) {
+      hasComma = true;
+      if (this.tokens[++index].type !== TokenType.ID) return false;
+      index++;
+    }
+    return hasComma && this.tokens[index].type === TokenType.ASSIGN;
+  }
+
+  CommaAssignmentStatement() {
+    const targets = [new PiVariable(this.consume(TokenType.ID, "Expect identifier."))];
+    while (this.match(TokenType.COMMA))
+      targets.push(new PiVariable(this.consume(TokenType.ID, "Expect identifier.")));
+    this.consume(TokenType.ASSIGN, "Expect '=' after destructuring targets.");
+    const expressions = [this.AssignmentExpression()];
+    while (this.match(TokenType.COMMA)) expressions.push(this.AssignmentExpression());
+    const semicolon = this.match(TokenType.SEMICOLON) ? this.previous() : null;
+    return new PiCommaAssignmentStatement(targets, expressions, semicolon);
   }
 
   CompoundStatement() {
@@ -516,7 +543,7 @@ export default class PiParser {
 
   SwitchStatement() {
     const switchToken = this.previous();
-    const value = this.Expression();
+    const value = this.check(TokenType.LBRACE) ? null : this.Expression();
     this.consume(TokenType.LBRACE, "Expect '{' before switch cases.");
 
     const cases = [];
@@ -856,7 +883,8 @@ export default class PiParser {
       let right = this.AssignmentExpression();
 
       // Ensure the left-hand side is a valid assignment target
-      if (expression instanceof PiVariable) {
+      if (expression instanceof PiVariable || (operator.type === TokenType.ASSIGN &&
+          (expression instanceof PiListExpression || expression instanceof PiTupleExpression))) {
         let varNode = expression;
         // Return the parsed binary assignment expression
         return new PiBinaryExpression(varNode, operator, right);
@@ -1127,13 +1155,13 @@ export default class PiParser {
         return new PiLiteralExpression(
           new Token(
             TokenType.NUM,
-            -1 * number.value,
+            typeof number.value === "number" ? -number.value : "-" + number.value,
             number.line,
             number.column,
           ),
         );
       } else {
-        expression = this.MemberExpression();
+        expression = this.UnaryExpression();
 
         if (
           (operator.type == TokenType.INCR ||
@@ -1178,6 +1206,7 @@ export default class PiParser {
     let container, token;
 
     while (true) {
+      if (this.peek().line > this.previous().line && !this.check(TokenType.DOT)) break;
       if (this.match(TokenType.DOT)) {
         token = this.previous();
         const name = new PiLiteralExpression(this.next());
@@ -1289,6 +1318,16 @@ export default class PiParser {
   }
 
   SliceExpression() {
+    const expressions = [this.SliceItem()];
+    while (this.match(TokenType.COMMA)) {
+      if (this.check(TokenType.RBRACKET)) break;
+      expressions.push(this.SliceItem());
+    }
+    return expressions.length === 1 ? expressions[0] : new PiSequenceExpression(expressions);
+  }
+
+  SliceItem() {
+    if (this.match(TokenType.ELLIPSIS)) return new PiLiteralExpression(this.previous());
     let start = null,
       step = null,
       end = null;
@@ -1303,26 +1342,18 @@ export default class PiParser {
 
     if (this.match(TokenType.COLON)) {
       lastToken = this.previous();
-      if (!this.check(TokenType.RBRACKET) && !this.check(TokenType.COLON)) {
+      if (!this.check(TokenType.RBRACKET) && !this.check(TokenType.COLON) && !this.check(TokenType.COMMA)) {
         end = this.ConditionalExpression();
         lastToken = end.getLastToken();
       }
       if (this.match(TokenType.COLON)) {
         lastToken = this.previous();
-        if (!this.check(TokenType.RBRACKET)) {
+        if (!this.check(TokenType.RBRACKET) && !this.check(TokenType.COMMA)) {
           step = this.ConditionalExpression();
           lastToken = step.getLastToken();
         }
       }
     } else {
-      if (this.match(TokenType.COMMA)) {
-        const expressions = [start];
-        do {
-          if (this.check(TokenType.RBRACKET)) break;
-          expressions.push(this.SliceExpression());
-        } while (this.match(TokenType.COMMA));
-        return new PiSequenceExpression(expressions);
-      }
       return start;
     }
 
@@ -1333,19 +1364,11 @@ export default class PiParser {
       end,
       step,
     );
-    if (this.match(TokenType.COMMA)) {
-      const expressions = [slice];
-      do {
-        if (this.check(TokenType.RBRACKET)) break;
-        expressions.push(this.SliceExpression());
-      } while (this.match(TokenType.COMMA));
-      return new PiSequenceExpression(expressions);
-    }
-
     return slice;
   }
 
   PrimaryExpression() {
+    if (this.match(TokenType.INF, TokenType.NAN)) return new PiVariable(this.previous());
     if (
       this.match(
         TokenType.NUM,
@@ -1470,6 +1493,9 @@ export default class PiParser {
             );
           } else {
             elements.push(this.Expression());
+          }
+          if (elements.length === 1 && this.match(TokenType.COLON)) {
+            return this.ListComprehension(startToken, elements[0]);
           }
           if (this.match(TokenType.COMMA)) {
             commas.push(this.previous());
@@ -1660,6 +1686,42 @@ export default class PiParser {
       this.peek().line,
       this.peek().column,
     );
+  }
+
+  ListComprehension(start, result) {
+    const iterators = [];
+    do {
+      const name = this.consume(TokenType.ID, "Expect comprehension iterator name.");
+      this.consume(TokenType.IN, "Expect 'in' after comprehension iterator.");
+      iterators.push({ name, iterable: this.ComprehensionPart() });
+    } while (this.match(TokenType.COMMA));
+    const conditions = [];
+    if (this.match(TokenType.COLON)) {
+      do { conditions.push(this.ComprehensionPart()); } while (this.match(TokenType.COMMA));
+    }
+    const end = this.consume(TokenType.RBRACKET, "Expect ']' after comprehension.");
+    return new PiComprehensionExpression(start, result, iterators, conditions, end);
+  }
+
+  ComprehensionPart() {
+    let i = this.current, depth = 0, ternary = 0;
+    while (this.tokens[i].type !== TokenType.EOF) {
+      const t = this.tokens[i].type;
+      if (depth === 0) {
+        if (t === TokenType.QUESTION) ternary++;
+        else if (t === TokenType.COLON && ternary > 0) ternary--;
+        else if ([TokenType.COLON, TokenType.COMMA, TokenType.RBRACKET].includes(t) && ternary === 0) break;
+      }
+      if ([TokenType.LPAREN, TokenType.LBRACKET, TokenType.LBRACE].includes(t)) depth++;
+      else if ([TokenType.RPAREN, TokenType.RBRACKET, TokenType.RBRACE].includes(t)) depth--;
+      i++;
+    }
+    const saved = this.tokens[i].type;
+    this.tokens[i].type = TokenType.EOF;
+    const expression = this.Expression();
+    this.tokens[i].type = saved;
+    if (this.current !== i) throw new Error("Invalid comprehension expression.");
+    return expression;
   }
 
   isMapLiteralAhead() {

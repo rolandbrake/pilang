@@ -1,0 +1,45 @@
+import PiStatement
+
+// Comma-separated destructuring assignment: first, second = values.
+class PiCommaAssignmentStatement : PiStatement {
+    constructor(targets, expressions, semicolon = nil) {
+        const last = semicolon != nil ? semicolon : expressions[-1].getLastToken()
+        super(targets[0].getStartToken(), last)
+        this._targets = targets
+        this._expressions = expressions
+        this._semicolon = semicolon
+    }
+
+    format(indent = 0) {
+        let targets = []
+        for target in this._targets {
+            targets.push(target.format(0).trim())
+        }
+
+        let expressions = []
+        for i in 0..len(this._expressions) {
+            const text = this._expressions[i].format(0).trim()
+            expressions.push(text)
+        }
+
+        let result = this.indent(indent) + targets.join(", ") + " = " + expressions.join(", ")
+        if this._semicolon != nil {
+            result += ";"
+        }
+        return result
+    }
+
+    minify(context = nil) {
+        let targets = []
+        for target in this._targets {
+            targets.push(target.minify(context))
+        }
+
+        let expressions = []
+        for i in 0..len(this._expressions) {
+            const text = this._expressions[i].minify(context)
+            expressions.push(text)
+        }
+        return targets.join(",") + "=" + expressions.join(",") + ";"
+    }
+}

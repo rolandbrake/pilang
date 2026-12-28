@@ -128,7 +128,8 @@ export default class PiBinaryExpression extends PiExpression {
     if (
       this.type === TokenType.IN ||
       this.type === TokenType.IS ||
-      this.type === TokenType.PIPELINE
+      this.name === "and" ||
+      this.name === "or"
     ) {
       return left + " " + op + " " + right;
     }

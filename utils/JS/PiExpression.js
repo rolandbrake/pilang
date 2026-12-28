@@ -22,11 +22,7 @@ export default class PiExpression {
   }
 
   indent(indent) {
-    let s = "";
-    for (let i = 0; i < indent; i++) {
-      s += " ";
-    }
-    return s;
+    return "\t".repeat(Math.max(0, Math.floor(indent / 2)));
   }
 
   hashCode() {

@@ -215,13 +215,15 @@ class PiScanner {
         this.addToken(TokenType.STR, this.substring(this.start, this.current))
     }
 
-    // Handles ".", "..", "..." and numbers such as ".5".
+    // Handles ".", ".*", "..", "..." and numbers such as ".5".
     scanDot() {
         const prev = this.previous()
         const d = this.next()
         if this.isDigit(d) && prev != "]" && !this.isAlpha(prev) {
             this.decimal()
-            this.addToken(TokenType.NUM, num(this.substring(this.start, this.current)))
+            this.addToken(TokenType.NUM, this.parseDecimal(this.substring(this.start, this.current)))
+        } elif d == "*" {
+            this.addToken(this.accept("=") ? TokenType.DOT_PROD_ASSIGN : TokenType.DOT_PROD)
         } elif d == "." {
             const e = this.next()
             if e == "." {
@@ -279,14 +281,20 @@ class PiScanner {
                 if this.isDigit(this.peek()) {
                     this.decimal()
                 }
-                this.addToken(TokenType.NUM, num(this.substring(this.start, this.current)))
+                this.addToken(TokenType.NUM, this.parseDecimal(this.substring(this.start, this.current)))
+            } elif this.peek() == "e" || this.peek() == "E" {
+                this.decimal()
+                this.addToken(TokenType.NUM, this.parseDecimal(this.substring(this.start, this.current)))
             } elif this.isDigit(this.peek()) {
                 this.error("leading zeros in decimal integer literals are not permitted")
             } else {
                 this.addToken(TokenType.NUM, 0)
             }
         } else {
-            while this.isDigit(this.peek()) {
+            while this.isDigit(this.peek()) || this.peek() == "_" {
+                if this.peek() == "_" && !this.isDigit(this.peek(1)) {
+                    this.error("numeric separator must be followed by a digit")
+                }
                 this.next()
             }
             if this.peek() == "." && this.peek(1) != "." {
@@ -294,8 +302,10 @@ class PiScanner {
                 if this.isDigit(this.peek()) {
                     this.decimal()
                 }
+            } else {
+                this.decimal()
             }
-            this.addToken(TokenType.NUM, num(this.substring(this.start, this.current)))
+            this.addToken(TokenType.NUM, this.parseDecimal(this.substring(this.start, this.current)))
         }
     }
 
@@ -327,8 +337,6 @@ class PiScanner {
                 this.addToken(TokenType.POWER)
             } elif this.accept("=") {
                 this.addToken(TokenType.MULT_ASSIGN)
-            } elif this.accept(".") {
-                this.addToken(TokenType.DOT_PROD)
             } else {
                 this.addToken(TokenType.MULT)
             }
@@ -535,6 +543,12 @@ class PiScanner {
         return val
     }
 
+    parseDecimal(text) {
+        // Keep the source spelling. The formatter does not evaluate literals,
+        // and preserving it avoids losing numeric separators or exponent text.
+        return text
+    }
+
     parseBin(text) {
         let val = 0
         let n = #text
@@ -544,10 +558,17 @@ class PiScanner {
         return val
     }
 
-    // Rest of a decimal literal after the first digit or ".": digits, exponent.
+    // Rest of a decimal literal after the first digit or ".": digits, separators,
+    // and an optional exponent.
     decimal() {
         while this.isDigit(this.peek()) {
             this.next()
+            if this.peek() == "_" {
+                if !this.isDigit(this.peek(1)) {
+                    this.error("numeric separator must be followed by a digit")
+                }
+                this.next()
+            }
         }
         if this.accept("eE") {
             this.accept("+-")
@@ -556,6 +577,12 @@ class PiScanner {
             }
             while this.isDigit(this.peek()) {
                 this.next()
+                if this.peek() == "_" {
+                    if !this.isDigit(this.peek(1)) {
+                        this.error("numeric separator must be followed by a digit")
+                    }
+                    this.next()
+                }
             }
         }
     }

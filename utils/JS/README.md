@@ -2,13 +2,13 @@
 
 This project provides a JavaScript implementation of a formatter and minifier for the pilang programming language. It includes a scanner, parser, AST nodes, and formatting/minification utilities.
 
-If you want a quick way to see it in action, the native Pilang CLI calls `PiCli.js`, which reads a `.pi` file and writes formatted or minified output back to that file.
+`PiCli.js` reads a `.pi` file and writes formatted or minified output back to that file. The native Pilang CLI uses the separate Pilang implementation.
 
 ## Features
 
 - Parses pilang source into an AST
 - Stable, readable formatting with comment preservation
-- Minification support (with optional identifier mangling)
+- Minification preserves identifiers, including named parameters and module exports
 - CLI-style tester for quick local runs
 
 ## Requirements
@@ -27,8 +27,8 @@ pilang min path\to\script.pi
 You can also call the utility wrapper directly:
 
 ```bash
-node utils/PiCli.js fmt path\to\script.pi
-node utils/PiCli.js min path\to\script.pi
+node --experimental-default-type=module utils/JS/PiCli.js fmt path\to\script.pi
+node --experimental-default-type=module utils/JS/PiCli.js min path\to\script.pi
 ```
 
 ## Programmatic Usage
@@ -74,7 +74,7 @@ console.log(minified);
 ## Notes
 
 - Formatting preserves leading/trailing comments and uses indentation rules implemented in the AST node classes.
-- Minification can mangle identifiers while keeping built-in names intact.
+- Low-level callers can supply their own `PiContext` to mangle identifiers, but mangling may change named calls and module interfaces.
 - The list of built-ins used in `PiTester.js` is a good starting point for real scripts.
 
 ## Files of Interest

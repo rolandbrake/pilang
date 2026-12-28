@@ -16,7 +16,7 @@ export default class PiFunctionExpression extends PiExpression {
     for (let i = 0; i < length; i++) {
       s += this._args[i].format(0, comments);
       if (i < length - 1) {
-        if (length > 4) s += ",\n " + this.indent(this._start.column - 4);
+        if (length > 4) s += ",\n " + " ".repeat(Math.max(0, this._start.column - 4));
         else s += ", ";
       }
     }
