@@ -1,0 +1,25 @@
+// Repeated calls to different methods on the same instance.
+class Worker {
+    first(value) { return value + 1 }
+    second(value) { return value + 1 }
+    third(value) { return value + 1 }
+    fourth(value) { return value + 1 }
+}
+
+fun main() {
+    let worker = Worker()
+    let value = 0
+    let i = 0
+    let t0 = time()
+    while i < 250_000 {
+        value = worker.first(value)
+        value = worker.second(value)
+        value = worker.third(value)
+        value = worker.fourth(value)
+        i++
+    }
+    println(time() - t0)
+    assert(value == 1_000_000, "incorrect method result")
+}
+
+main()

@@ -4087,15 +4087,19 @@ OP_GET_MEMBER:
         {
             PiInstance *instance = AS_INSTANCE(container);
             PiString *name = AS_STRING(index);
-            BoundCache *entry = &instance->bound_cache[0];
-            if (entry->valid && entry->key == AS_OBJ(index) &&
-                entry->key_hash == name->hash &&
-                entry->class_epoch == class_mutationVersion() &&
-                entry->fields_version == (instance->fields ? instance->fields->version : 0) &&
-                entry->owner_table && entry->owner_version == entry->owner_table->version)
+            uint64_t epoch = class_mutationVersion();
+            uint64_t fields_version = instance->fields ? instance->fields->version : 0;
+            for (int i = 0; i < BOUND_CACHE_SIZE; i++)
             {
-                vm->stack[vm->sp - 1] = entry->bound_fn;
-                VM_DISPATCH_SAFE();
+                BoundCache *entry = &instance->bound_cache[i];
+                if (entry->valid && entry->key == AS_OBJ(index) &&
+                    entry->key_hash == name->hash && entry->class_epoch == epoch &&
+                    entry->fields_version == fields_version && entry->owner_table &&
+                    entry->owner_version == entry->owner_table->version)
+                {
+                    vm->stack[vm->sp - 1] = entry->bound_fn;
+                    VM_DISPATCH_SAFE();
+                }
             }
 
             uint16_t slot;
@@ -4137,7 +4141,8 @@ OP_GET_MEMBER:
                                               : 0;
                 uint64_t epoch = class_mutationVersion();
 
-                for (int i = 0; i < BOUND_CACHE_SIZE; i++)
+                for (int i = IS_INSTANCE(container) ? BOUND_CACHE_SIZE : 0;
+                     i < BOUND_CACHE_SIZE; i++)
                 {
                     BoundCache *entry = &bound_cache[i];
                     if (entry->valid && entry->key_hash == hash && entry->key == AS_OBJ(index) &&

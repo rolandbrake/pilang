@@ -1,6 +1,7 @@
 import sys
 
 class Worker {
+    prepare() { return 10 }
     work(value) { return value + 1 }
 }
 
@@ -11,6 +12,7 @@ class Field {
 fun read_work(item) { return item.work }
 fun call_work(item, value) { return item.work(value) }
 let worker = Worker()
+assert(worker.prepare() == 10, "populate the first cache entry")
 assert(call_work(worker, 2) == 3, "initial method call")
 assert(call_work(worker, 2) == 3, "cached method call")
 let original = read_work(worker)

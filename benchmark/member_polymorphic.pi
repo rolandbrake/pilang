@@ -1,0 +1,26 @@
+// Field access at one instruction site across two classes.
+class First {
+    constructor() { this.value = 1 }
+}
+class Second {
+    constructor() { this.value = 2 }
+}
+
+fun read_value(object) { return object.value }
+
+fun main() {
+    let first = First()
+    let second = Second()
+    let total = 0
+    let i = 0
+    let t0 = time()
+    while i < 500_000 {
+        total += read_value(first)
+        total += read_value(second)
+        i++
+    }
+    println(time() - t0)
+    assert(total == 1_500_000, "incorrect field result")
+}
+
+main()
