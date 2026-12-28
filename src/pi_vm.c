@@ -4087,6 +4087,17 @@ OP_GET_MEMBER:
         {
             PiInstance *instance = AS_INSTANCE(container);
             PiString *name = AS_STRING(index);
+            BoundCache *entry = &instance->bound_cache[0];
+            if (entry->valid && entry->key == AS_OBJ(index) &&
+                entry->key_hash == name->hash &&
+                entry->class_epoch == class_mutationVersion() &&
+                entry->fields_version == (instance->fields ? instance->fields->version : 0) &&
+                entry->owner_table && entry->owner_version == entry->owner_table->version)
+            {
+                vm->stack[vm->sp - 1] = entry->bound_fn;
+                VM_DISPATCH_SAFE();
+            }
+
             uint16_t slot;
             if (class_getFieldSlotHash(instance->_class, name->chars, name->hash, &slot))
             {

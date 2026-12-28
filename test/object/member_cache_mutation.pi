@@ -1,0 +1,26 @@
+import sys
+
+class Worker {
+    work(value) { return value + 1 }
+}
+
+class Field {
+    constructor() { this.work = 42 }
+}
+
+fun read_work(item) { return item.work }
+fun call_work(item, value) { return item.work(value) }
+let worker = Worker()
+assert(call_work(worker, 2) == 3, "initial method call")
+assert(call_work(worker, 2) == 3, "cached method call")
+let original = read_work(worker)
+
+worker.set("work", 99)
+assert(read_work(worker) == 99, "dynamic fields shadow cached methods")
+assert(read_work(Field()) == 42, "declared fields take precedence over method caches")
+assert(worker.delete("work"), "dynamic field can be deleted")
+sys.gc()
+assert(call_work(worker, 2) == 3, "method lookup works after field removal and GC")
+Worker.set("work", 77)
+assert(read_work(worker) == 77, "class mutation invalidates cached methods")
+assert(original(2) == 3, "an already bound method retains its original function")

@@ -195,14 +195,10 @@ fun clear_lines() {
     if cleared > 0 {
         lines += cleared
 
-        if cleared == 1
-            score += 100
-        elif cleared == 2
-            score += 300
-        elif cleared == 3
-            score += 500
-        elif cleared == 4
-            score += 800
+        if   cleared == 1 score += 100
+        elif cleared == 2 score += 300
+        elif cleared == 3 score += 500
+        elif cleared == 4 score += 800
 
         audio.play(clear_sound)
     }

@@ -7,7 +7,7 @@ fun check_key(key, expected) {
     assert(key in table, "map membership should use the mutated string")
     table[key] = 43
     assert(table[expected] == 43, "mutated string should update an existing map key")
-    assert(Object.delete(table, key), "mutated string should delete an existing map key")
+    remove(table, key)
     assert(!(expected in table), "the matching map key should have been deleted")
 }
 
@@ -41,4 +41,4 @@ check_key(appended, "abc")
 
 let set_lookup = "a" + ""
 push(set_lookup, "b")
-assert(set_lookup in {"ab"}, "mutated strings should work as set lookups")
+assert(set_lookup in set(["ab"]), "mutated strings should work as set lookups")

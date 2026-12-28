@@ -1,32 +1,26 @@
-import draw
-import plot
-import tensor:t
-import math.{sin, cos}
+import draw.{canvas},
+       plot.{chart},
+       tensor.{zeros},
+       math.{sin, cos}
 
-ctx = draw.canvas(520, 520, "Contour Plot")
-chart = plot.chart(ctx)
+ctx = canvas(520, 520, "Contour Plot")
+crt = chart(ctx)
 
-z = t.zeros([50, 50])
+z = zeros([50, 50])
 
-for r in 0..50 {
+for r in 0..50 
     for c in 0..50 {
 
-        let x = (c - 25) / 8
-        let y = (r - 25) / 8
+        let x = (c - 25) / 8,
+            y = (r - 25) / 8
 
         z[r, c] = sin(x) * cos(y)
     }
-}
 
-plot.contour(chart, z, 20)
+crt.contour(z, 20)
+   .title("Contour Plot")
+   .xlabel("X")
+   .ylabel("Y")
+   .show()
 
-plot.title(chart, "Contour Plot")
-plot.xlabel(chart, "X")
-plot.ylabel(chart, "Y")
-
-fun render(ctx_) {
-    plot.show(chart)
-}
-
-draw.animate(ctx, render)
-draw.run(ctx)
+ctx.run()
