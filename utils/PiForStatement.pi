@@ -67,13 +67,14 @@ class PiForStatement : PiStatement {
     }
 
     minify(context = nil) {
+        context.pushScope()
         let names = context.setValue(this._init._name)
 
         if (this._valueInit != nil) {
             names += "," + context.setValue(this._valueInit._name)
         }
 
-        return (
+        const result = (
             "for(" +
             names +
             " in " +
@@ -81,5 +82,7 @@ class PiForStatement : PiStatement {
             ")" +
             this._body.minify(context)
         )
+        context.popScope()
+        return result
     }
 }

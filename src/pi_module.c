@@ -12,6 +12,8 @@
 #include "pi_string.h"
 #include "pi_func.h"
 #include "builtin/pi_builtin.h"
+#include "builtin/pi_runtime.h"
+#include "builtin/pi_kwargs.h"
 
 #ifdef _WIN32
 #include <direct.h>
@@ -206,6 +208,11 @@ static bool _builtin_hasChildren(const char *name)
     return FALSE;
 }
 
+bool module_isBuiltin(const char *name)
+{
+    return name && (_find_builtinModule(name) != NULL || _builtin_hasChildren(name));
+}
+
 static Value _load_builtinNamed(VM *vm, const char *name);
 
 // Exposes nested builtin modules as fields on the parent package.
@@ -291,6 +298,8 @@ static Value _load_builtinModule(VM *vm, const BuiltinModule *builtin)
         map_set(exports, key_val, *fn_val);
         free(fn_val);
     }
+    if (strcmp(builtin->name, "runtime") == 0)
+        runtime_populate(vm, module);
     if (_builtin_hasChildren(builtin->name))
         _attach_builtinChildren(vm, module, builtin->name);
     module->state = MODULE_LOADED;
@@ -351,6 +360,7 @@ Object *new_module(VM *vm, const char *name, const char *path, bool builtin, boo
     module->object.next = NULL;
     module->name = strdup(name ? name : "");
     module->path = strdup(path ? path : "");
+    module->file = NULL;
     module->builtin = builtin;
     module->is_main = is_main;
     module->state = MODULE_LOADING;
@@ -364,6 +374,30 @@ Object *new_module(VM *vm, const char *name, const char *path, bool builtin, boo
     Object *exports_obj = add_obj(vm, new_map(ht_create(sizeof(Value))));
     module->exports = (PiMap *)exports_obj;
     return add_obj(vm, (Object *)module);
+}
+
+void module_setFile(ObjModule *module, const char *file)
+{
+    if (!module || !file || !*file || file[0] == '<')
+        return;
+#ifdef _WIN32
+    module->file = _fullpath(NULL, file, 0);
+#else
+    module->file = realpath(file, NULL);
+    if (!module->file && file[0] == '/')
+        module->file = strdup(file);
+    else if (!module->file)
+    {
+        char cwd[4096];
+        if (getcwd(cwd, sizeof(cwd)))
+        {
+            size_t length = strlen(cwd) + strlen(file) + 2;
+            module->file = malloc(length);
+            if (module->file)
+                snprintf(module->file, length, "%s/%s", cwd, file);
+        }
+    }
+#endif
 }
 
 BuiltinModule *new_builtinModule(const char *name, BuiltinFunc *functions,
@@ -385,6 +419,55 @@ BuiltinModule *new_builtinModule(const char *name, BuiltinFunc *functions,
 static bool _is_PrivateModuleName(const char *name)
 {
     return name && name[0] == '_';
+}
+
+Value pi_moduleGet(VM *vm, int argc, Value *argv)
+{
+    _kw_check(vm, "module.get", " name default ");
+    if (argc < 1 || argc > 3 || !IS_MODULE(argv[0]))
+        vm_error(vm, "[module.get] expects a name and optional default.");
+
+    Value name = argc >= 2 ? argv[1] : NEW_NIL();
+    Value fallback = argc >= 3 ? argv[2] : NEW_NIL();
+    Value keyword;
+
+    if (_kw_get(_kw_map(vm), "name", &keyword))
+    {
+        if (argc >= 2) vm_error(vm, "[module.get] got multiple values for name.");
+        name = keyword;
+    }
+
+    if (_kw_get(_kw_map(vm), "default", &keyword))
+    {
+        if (argc >= 3) vm_error(vm, "[module.get] got multiple values for default.");
+        fallback = keyword;
+    }
+    if (!IS_STRING(name)) vm_error(vm, "[module.get] expects a string name.");
+    if (_is_PrivateModuleName(AS_CSTRING(name)))
+        vm_error(vm, "Cannot access private module member.");
+    PiMap *exports = AS_MODULE(argv[0])->exports;
+    return map_has(exports, name) ? map_get(exports, name) : fallback;
+}
+
+Value pi_moduleHas(VM *vm, int argc, Value *argv)
+{
+    _kw_check(vm, "module.has", " name ");
+    if (argc < 1 || argc > 2 || !IS_MODULE(argv[0]))
+        vm_error(vm, "[module.has] expects a name.");
+
+    Value name = argc == 2 ? argv[1] : NEW_NIL();
+    Value keyword;
+
+    if (_kw_get(_kw_map(vm), "name", &keyword))
+    {
+        if (argc == 2) vm_error(vm, "[module.has] got multiple values for name.");
+        name = keyword;
+    }
+    if (!IS_STRING(name)) vm_error(vm, "[module.has] expects a string name.");
+    if (_is_PrivateModuleName(AS_CSTRING(name)))
+        vm_error(vm, "Cannot access private module member.");
+
+    return NEW_BOOL(map_has(AS_MODULE(argv[0])->exports, name));
 }
 
 static HT_Table *_collect_definedGlobals(Compiler *comp)
@@ -419,6 +502,10 @@ static HT_Table *_collect_definedGlobals(Compiler *comp)
 char *module_resolvePathFrom(const char *base, const char *name)
 {
     if (!name || !*name)
+        return NULL;
+    // Runtime services must remain available to generated bundles even when
+    // the program has a local file named runtime.pi.
+    if (strcmp(name, "runtime") == 0 || strncmp(name, "runtime.", 8) == 0)
         return NULL;
 
     char cwd[4096];
@@ -479,18 +566,9 @@ char *module_resolvePath(VM *vm, const char *name)
 }
 
 // Modules are cached before execution to support recursive/cyclic imports.
-Value load_module(VM *vm, const char *name)
+static Value _load_resolvedModule(VM *vm, const char *name, char *resolved,
+                                  const char *file_path, const char *embedded_source)
 {
-    char *resolved = module_resolvePath(vm, name);
-    if (!resolved)
-    {
-        PX_BuiltModule *built_module = px_findBuiltModuleByName(vm->project_build, name);
-        if (built_module)
-            resolved = strdup(built_module->path);
-    }
-    if (!resolved)
-        return _load_builtinNamed(vm, name);
-
     Value *cached = _ht_get(vm->modules, resolved);
     if (cached)
     {
@@ -501,7 +579,7 @@ Value load_module(VM *vm, const char *name)
 
     // Directory containing the resolved module file. `module.path` is always
     // the directory; `module.name` is always the logical name without .pi.
-    char *module_dir = _copy_dirName(resolved);
+    char *module_dir = _copy_dirName(file_path);
     if (!module_dir)
     {
         char cwd[4096];
@@ -515,10 +593,11 @@ Value load_module(VM *vm, const char *name)
     free(module_dir);
 
     ObjModule *module = AS_MODULE(module_val);
+    module_setFile(module, file_path);
     char *source = NULL;
     Parser *parser = NULL;
     Compiler *comp = NULL;
-    PX_BuiltModule *built_module = px_findBuiltModule(vm->project_build, resolved);
+    PX_BuiltModule *built_module = embedded_source ? NULL : px_findBuiltModule(vm->project_build, resolved);
     if (built_module && built_module->compiler)
     {
         comp = built_module->compiler;
@@ -529,7 +608,7 @@ Value load_module(VM *vm, const char *name)
     }
     else
     {
-        source = _file_readText(resolved);
+        source = embedded_source ? strdup(embedded_source) : _file_readText(resolved);
         if (!source)
             vm_errorf(vm, "Cannot read module '%s' (%s).", resolved, strerror(errno));
 
@@ -539,7 +618,7 @@ Value load_module(VM *vm, const char *name)
         init_scanner(source);
         Token *tokens = scan();
         comp = init_compiler();
-        comp->source_name = strdup(resolved);
+        comp->source_name = strdup(file_path);
         parser = init_parser(comp, tokens, MODE_FILE);
         parse(parser);
     }
@@ -555,7 +634,7 @@ Value load_module(VM *vm, const char *name)
     // allow relative imports within the module.
     if (module_vm->current_path)
         free(module_vm->current_path);
-    module_vm->current_path = _copy_dirName(resolved);
+    module_vm->current_path = _copy_dirName(file_path);
     if (!module_vm->current_path)
     {
         char cwd[4096];
@@ -620,4 +699,151 @@ Value load_module(VM *vm, const char *name)
     free(resolved);
 
     return module_val;
+}
+
+Value load_module(VM *vm, const char *name)
+{
+    char *resolved = module_resolvePath(vm, name);
+    if (!resolved)
+    {
+        PX_BuiltModule *built_module = px_findBuiltModuleByName(vm->project_build, name);
+        if (built_module)
+            resolved = strdup(built_module->path);
+    }
+    if (!resolved)
+        return _load_builtinNamed(vm, name);
+    return _load_resolvedModule(vm, name, resolved, resolved, NULL);
+}
+
+static char *_bundle_key(const char *kind, const char *id)
+{
+    size_t length = strlen(kind) + strlen(id) + 11;
+    char *key = malloc(length);
+    if (key)
+        snprintf(key, length, "@bundle:%s:%s", kind, id);
+    return key;
+}
+
+Value pi_bundleRegister(VM *vm, int argc, Value *argv)
+{
+    if (argc != 3 || !IS_STRING(argv[0]) || !IS_STRING(argv[1]) || !IS_STRING(argv[2]))
+        vm_error(vm, "[bundle.register] expects id, path and source strings.");
+
+    char *path_key = _bundle_key("path", AS_CSTRING(argv[0]));
+    char *source_key = _bundle_key("source", AS_CSTRING(argv[0]));
+
+    if (!path_key || !source_key)
+        vm_error(vm, "Out of memory registering bundled module.");
+
+    Value *old_path = _ht_get(vm->modules, path_key);
+    Value *old_source = _ht_get(vm->modules, source_key);
+
+    if ((old_path && strcmp(AS_CSTRING(*old_path), AS_CSTRING(argv[1])) != 0) ||
+        (old_source && strcmp(AS_CSTRING(*old_source), AS_CSTRING(argv[2])) != 0))
+        vm_error(vm, "Conflicting bundled module registration.");
+
+    if (!ht_put(vm->modules, path_key, &argv[1]) ||
+        !ht_put(vm->modules, source_key, &argv[2]))
+        vm_error(vm, "Out of memory registering bundled module.");
+
+    free(path_key);
+    free(source_key);
+
+    return NEW_NIL();
+}
+
+Value pi_bundleLoad(VM *vm, int argc, Value *argv)
+{
+    if (argc != 2 || !IS_STRING(argv[0]) || !IS_STRING(argv[1]))
+        vm_error(vm, "[bundle.load] expects id and module name strings.");
+
+    const char *id = AS_CSTRING(argv[0]);
+    char *path_key = _bundle_key("path", id);
+    char *source_key = _bundle_key("source", id);
+    char *cache_key = _bundle_key("module", id);
+
+    if (!path_key || !source_key || !cache_key)
+        vm_error(vm, "Out of memory loading bundled module.");
+
+    Value *cached = _ht_get(vm->modules, cache_key);
+    if (cached)
+    {
+        Value result = *cached;
+        free(path_key);
+        free(source_key);
+        free(cache_key);
+        return result;
+    }
+    Value *path = _ht_get(vm->modules, path_key);
+    Value *source = _ht_get(vm->modules, source_key);
+
+    if (!path || !source)
+        vm_error(vm, "Bundled module is not registered.");
+
+    char *file_path = strdup(AS_CSTRING(*path));
+    char *source_text = strdup(AS_CSTRING(*source));
+
+    free(path_key);
+    free(source_key);
+
+    if (!file_path || !source_text)
+        vm_error(vm, "Out of memory loading bundled module.");
+
+    Value result = _load_resolvedModule(vm, AS_CSTRING(argv[1]), cache_key, file_path, source_text);
+
+    free(file_path);
+    free(source_text);
+    
+    return result;
+}
+
+Value pi_bundleGet(VM *vm, int argc, Value *argv)
+{
+    if (argc != 2 || !IS_MODULE(argv[0]) || !IS_STRING(argv[1]))
+        vm_error(vm, "[bundle.get] expects a module and export name.");
+    if (_is_PrivateModuleName(AS_CSTRING(argv[1])))
+        vm_error(vm, "Cannot import private module member.");
+    return map_get(AS_MODULE(argv[0])->exports, argv[1]);
+}
+
+Value pi_bundleDefault(VM *vm, int argc, Value *argv)
+{
+    if (argc != 2 || !IS_MODULE(argv[0]) || !IS_STRING(argv[1]))
+        vm_error(vm, "[bundle.default] expects a module and export name.");
+    if (_is_PrivateModuleName(AS_CSTRING(argv[1])))
+        vm_error(vm, "Cannot import private module member.");
+    PiMap *exports = AS_MODULE(argv[0])->exports;
+    return map_has(exports, argv[1]) ? map_get(exports, argv[1]) : argv[0];
+}
+
+Value pi_bundleAll(VM *vm, int argc, Value *argv)
+{
+    if (argc != 1 || !IS_MODULE(argv[0]))
+        vm_error(vm, "[bundle.all] expects a module.");
+    HT_Iterator it = _ht_iterator(AS_MODULE(argv[0])->exports->table);
+    while (_ht_next(&it))
+    {
+        if (_is_PrivateModuleName(it.key))
+            continue;
+        Value *value = (Value *)it.value;
+        if (!value)
+            continue;
+        Value *old_value = _ht_get(vm->globals, it.key);
+        if (old_value && IS_FUN(*old_value))
+        {
+            AS_FUN(*old_value)->global_valid = FALSE;
+            AS_FUN(*old_value)->glonal_index = -1;
+        }
+        if (!ht_set(vm->globals, it.key, value))
+            ht_put(vm->globals, it.key, value);
+        if (IS_FUN(*value) && AS_FUN(*value)->name &&
+            strcmp(AS_FUN(*value)->name, it.key) == 0)
+        {
+            AS_FUN(*value)->global_valid = TRUE;
+            AS_FUN(*value)->glonal_index = -1;
+        }
+    }
+    vm->global_cache->globals = NULL;
+    vm->global_cache->names = NULL;
+    return NEW_NIL();
 }

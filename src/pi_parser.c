@@ -3631,7 +3631,11 @@ static void _member_expr(Parser *parser)
         if (_match(parser, TK_DOT))
         {
             // Handle property access using dot notation
-            Token name = _consume(parser, TK_ID, "Expect property name after '.'");
+            Token name = _match(parser, TK_DEBUG)
+                             ? _previous(parser)
+                             : _consume(parser, TK_ID, "Expect property name after '.'");
+            if (name.type == TK_DEBUG)
+                name.type = TK_ID;
 
             bool super_constructor = token.type == TK_SUPER ||
                                      (parser->current >= 3 &&

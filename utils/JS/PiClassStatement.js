@@ -43,7 +43,7 @@ export default class PiClassStatement extends PiStatement {
       if (member.kind === "field") return member.name.value + "=" + member.value.minify(context) + ";";
       context.pushScope();
       const params = member.params.map((param) => {
-        const name = context.setValue(param.nameToken.value);
+        const name = context.setFixedValue(param.nameToken.value);
         return param.defaultValue ? name + "=" + param.defaultValue.minify(context) : name;
       }).join(",");
       const body = member.body.minify(context);

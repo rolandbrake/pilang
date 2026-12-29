@@ -1,4 +1,5 @@
 import PiStatement
+import PiFuncDeclExpression
 
 class PiVarDeclarations : PiStatement {
     // declarationToken: the "let"/"const" token; declarations: list of PiVarDeclaration.
@@ -47,13 +48,18 @@ class PiVarDeclarations : PiStatement {
         for i in 0..count {
             const d = this._declarations[i]
 
-            // Register the declared variable in the current scope.
-            const mangled = context.setValue(d.getName())
-
-            s += mangled
-            if d.getInit() != nil {
-                s += "=" + d.getInit().minify(context)
+            const init = d.getInit()
+            let value = ""
+            let mangled = ""
+            if init is PiFuncDeclExpression {
+                mangled = context.setValue(d.getName())
+                value = init.minify(context)
+            } else {
+                if init != nil { value = init.minify(context) }
+                mangled = context.setValue(d.getName())
             }
+            s += mangled
+            if init != nil { s += "=" + value }
             s += i < count - 1 ? "," : ""
         }
 

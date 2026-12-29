@@ -128,6 +128,11 @@ static const char *op_names[] = {
     [0x56] = "LOCAL_CONST_BINARY",
 };
 
+const char *pi_opcodeName(uint8_t opcode)
+{
+    return opcode < sizeof(op_names) / sizeof(op_names[0]) ? op_names[opcode] : NULL;
+}
+
 static Context *_create_context(bool is_function, List *code, char *fun_name)
 {
     static int f_count = 0;

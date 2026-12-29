@@ -216,6 +216,10 @@ typedef struct VM
     size_t gc_bytes;      // Estimated bytes currently owned by tracked objects.
     size_t next_gc_bytes; // Heap size at which the next collection is requested.
     bool gc_requested;    // A safe-point collection is pending.
+    bool gc_enabled;
+    size_t gc_threshold_override;
+    size_t gc_peak_bytes;
+    size_t gc_collections;
 
     HT_Table *instrs;           // PiList of instruction metadata
     Instruction *current_instr; // Source metadata for the opcode currently executing.
@@ -238,6 +242,7 @@ void vm_reset(VM *vm, Compiler *comp);
 
 Object *add_obj(VM *vm, Object *obj);
 void vm_run(VM *vm);
+void vm_collectGarbage(VM *vm);
 
 void push_frame(VM *vm, Frame *frame);
 Frame *pop_frame(VM *vm);

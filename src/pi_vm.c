@@ -623,6 +623,10 @@ VM *init_vm(Compiler *comp, const char *entry_name, bool is_main)
     vm->gc_bytes = 0;
     vm->next_gc_bytes = GC_INITIAL_BYTES;
     vm->gc_requested = FALSE;
+    vm->gc_enabled = TRUE;
+    vm->gc_threshold_override = 0;
+    vm->gc_peak_bytes = 0;
+    vm->gc_collections = 0;
 
     vm->open_upvalues = NULL;
 
@@ -660,6 +664,7 @@ VM *init_vm(Compiler *comp, const char *entry_name, bool is_main)
 
     /* Treat the entry module as loaded so imports cannot re-enter it. */
     ObjModule *main_module = (ObjModule *)main_module_obj;
+    module_setFile(main_module, entry_name);
     main_module->state = MODULE_LOADED;
 
     Value main_module_val = NEW_OBJ(main_module_obj);
@@ -703,7 +708,7 @@ void vm_reset(VM *vm, Compiler *comp)
     vm->in_frame_callback = FALSE;
 
     vm->gc_bytes = gc_recountBytes(vm);
-    vm->next_gc_bytes = vm->gc_bytes + GC_INITIAL_BYTES;
+    vm->next_gc_bytes = vm->gc_threshold_override ? vm->gc_threshold_override : vm->gc_bytes + GC_INITIAL_BYTES;
     vm->gc_requested = FALSE;
     tensor_bytes_since_gc = 0;
 
@@ -746,13 +751,15 @@ inline Object *add_obj(VM *vm, Object *obj)
 
     obj->gc_bytes = gc_objectBytes(obj);
     vm->gc_bytes += obj->gc_bytes;
-    if (vm->gc_bytes >= vm->next_gc_bytes)
+    if (vm->gc_bytes > vm->gc_peak_bytes)
+        vm->gc_peak_bytes = vm->gc_bytes;
+    if (vm->gc_enabled && vm->gc_bytes >= vm->next_gc_bytes)
         vm->gc_requested = TRUE;
 
     if (obj->type == OBJ_TENSOR && obj->gc_bytes >= TENSOR_GC_MIN_OBJECT_BYTES)
     {
         tensor_bytes_since_gc += obj->gc_bytes;
-        if (tensor_bytes_since_gc >= tensor_gc_budget)
+        if (vm->gc_enabled && tensor_bytes_since_gc >= tensor_gc_budget)
             vm->gc_requested = TRUE;
     }
 
@@ -761,6 +768,11 @@ inline Object *add_obj(VM *vm, Object *obj)
 
 static void _gc_collect(VM *vm)
 {
+    if (!vm->gc_enabled)
+    {
+        vm->gc_requested = FALSE;
+        return;
+    }
 #ifdef DEBUG
     size_t before = vm->gc_bytes;
 #endif
@@ -774,8 +786,11 @@ static void _gc_collect(VM *vm)
         allocation_budget = GC_MAX_ALLOCATION_BYTES;
 
     vm->gc_bytes = after;
-    vm->next_gc_bytes = after + allocation_budget;
+    vm->next_gc_bytes = vm->gc_threshold_override ? vm->gc_threshold_override : after + allocation_budget;
     vm->gc_requested = FALSE;
+    vm->gc_collections++;
+    if (after > vm->gc_peak_bytes)
+        vm->gc_peak_bytes = after;
 
     /* tensor pacing: restart the count; scale with the live heap so that
      * programs holding lots of data are not collected needlessly often */
@@ -791,6 +806,14 @@ static void _gc_collect(VM *vm)
     printf(PI_COLOR_INFO "[GC] Before: %zu bytes, After: %zu bytes, Collected: %zu bytes, Next threshold: %zu bytes" PI_COLOR_RESET "\n",
            before, after, collected, vm->next_gc_bytes);
 #endif
+}
+
+void vm_collectGarbage(VM *vm)
+{
+    bool enabled = vm->gc_enabled;
+    vm->gc_enabled = TRUE;
+    _gc_collect(vm);
+    vm->gc_enabled = enabled;
 }
 
 #ifdef DEBUG
@@ -4319,6 +4342,27 @@ OP_GET_MEMBER:
                 item = NEW_OBJ(add_obj(vm, new_pistring(strdup(module->path ? module->path : ""))));
             else if (property[0] == 'e' && strcmp(property, "exports") == 0)
                 item = NEW_OBJ((Object *)module->exports);
+            else if (strcmp(property, "file") == 0)
+                item = module->file ? NEW_OBJ(add_obj(vm, new_pistring(strdup(module->file)))) : NEW_NIL();
+            else if (strcmp(property, "builtin") == 0)
+                item = NEW_BOOL(module->builtin);
+            else if (strcmp(property, "loaded") == 0 && module->builtin &&
+                     IS_STRING(index) && map_has(module->exports, index))
+                item = map_get(module->exports, index);
+            else if (strcmp(property, "loaded") == 0)
+                item = NEW_BOOL(module->state == MODULE_LOADED);
+            else if (!bracket_access && IS_STRING(index) &&
+                     (strcmp(property, "get") == 0 || strcmp(property, "has") == 0) &&
+                     !map_has(module->exports, index))
+            {
+                Value *native = new_native(property, strcmp(property, "get") == 0 ? pi_moduleGet : pi_moduleHas);
+                Function *method = AS_FUN(*native);
+                method->instance = AS_OBJ(container);
+                method->flags |= FUNC_METHOD;
+                add_obj(vm, AS_OBJ(*native));
+                item = *native;
+                free(native);
+            }
             else if (module->exports && IS_STRING(index))
                 item = map_get(module->exports, index);
             else if (module->exports)

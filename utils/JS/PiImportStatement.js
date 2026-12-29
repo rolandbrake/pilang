@@ -52,7 +52,7 @@ export default class PiImportStatement extends PiStatement {
     if (tail.kind === "braced") {
       return ".{" + tail.bindings.map((binding) => {
         const local = binding.alias || binding.name;
-        const mangled = context.setValue(local.value);
+        const mangled = context.getValue(local.value);
         return `${binding.name.value}:${mangled}`;
       }).join(",") + "}";
     }
@@ -63,7 +63,7 @@ export default class PiImportStatement extends PiStatement {
     let result = item.pathParts.map((part) => part.value).join(".");
     if (item.tail) {
       if (item.tail.kind === "alias") {
-        const local = context.setValue(item.tail.alias.value);
+        const local = context.getValue(item.tail.alias.value);
         result += ":" + local;
         if (item.tail.selector) {
           result += this.minifyTail(item.tail.selector, context);
@@ -73,7 +73,7 @@ export default class PiImportStatement extends PiStatement {
       }
     } else {
       const localName = item.pathParts[item.pathParts.length - 1].value;
-      const mangled = context.setValue(localName);
+      const mangled = context.getValue(localName);
       if (mangled !== localName) result += ":" + mangled;
     }
     return result;

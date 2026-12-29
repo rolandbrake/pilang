@@ -83,7 +83,7 @@ class PiClassStatement : PiStatement {
                 let params = []
 
                 for param in member.params {
-                    let name = context.setValue(param.nameToken.value)
+                    let name = context.setFixedValue(param.nameToken.value)
 
                     params.push(
                         name +

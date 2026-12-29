@@ -1,8 +1,9 @@
 export default class PiMangler {
-  constructor() {
+  constructor(reserved = []) {
     this.counter = 0;
     this.map = new Map(); // original -> minified
     this.reverse = new Map(); // minified -> original
+    this.reserved = new Set([...reserved, ..."if in is or and not for fun let var nil true false else elif while class const return break continue import switch match super typeof debug goto".split(" ")]);
   }
 
   nextName() {
@@ -21,7 +22,9 @@ export default class PiMangler {
    */
   getName(original) {
     if (!this.map.has(original)) {
-      const newName = this.nextName();
+      let newName = this.nextName();
+      while (this.reserved.has(newName)) newName = this.nextName();
+      this.reserved.add(newName);
       this.map.set(original, newName);
       this.reverse.set(newName, original);
     }

@@ -1,4 +1,5 @@
 import PiStatement from "./PiStatement.js";
+import PiFuncDeclExpression from "./PiFuncDeclExpression.js";
 
 export default class PiVarDeclarations extends PiStatement {
   constructor(declarationToken, declarations, semicolonToken = null) {
@@ -42,13 +43,18 @@ export default class PiVarDeclarations extends PiStatement {
       const d = this._declarations[i];
       const name = d.getName();
 
-      // Register the declared variable in the current scope
-      const mangled = context.setValue(name);
-
-      s += mangled;
-      if (d.getInit()) {
-        s += "=" + d.getInit().minify(context);
+      const init = d.getInit();
+      let mangled;
+      let value = "";
+      if (init instanceof PiFuncDeclExpression) {
+        mangled = context.setValue(name);
+        value = init.minify(context);
+      } else {
+        if (init) value = init.minify(context);
+        mangled = context.setValue(name);
       }
+      s += mangled;
+      if (init) s += "=" + value;
       s += i < this._declarations.length - 1 ? "," : "";
     }
 

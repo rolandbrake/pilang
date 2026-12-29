@@ -2,6 +2,7 @@
 #include "pi_col.h"
 #include "tensor/tn_create.h"
 #include "../pi_value.h"
+#include "../pi_module.h"
 
 BuiltinConst builtin_constants[] = {
     {"INF", NEW_NUM(INFINITY)},
@@ -103,6 +104,7 @@ BuiltinFunc builtin_functions[] = {
     {"id", pi_id},
     {"values", pi_values},
     {"keys", pi_keys},
+
 };
 
 int BUILTIN_FUNC_COUNT = sizeof(builtin_functions) / sizeof(BuiltinFunc);
@@ -142,6 +144,12 @@ BuiltinModule *builtin_modules[] = {
     &module_tensorLinalg,
     &module_tensorStats,
     &module_tensorType,
+    &module_runtime,
+    &module_runtimeBundle,
+    &module_runtimeModules,
+    &module_runtimeGc,
+    &module_runtimeMemory,
+    &module_runtimeVm,
 
 };
 

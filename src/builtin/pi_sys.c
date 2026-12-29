@@ -57,9 +57,6 @@ Value pi_assert(VM *vm, int argc, Value *argv)
 
 Value pi_zen(VM *vm, int argc, Value *argv)
 {
-    (void)argc;
-    (void)argv;
-
     return NEW_OBJ(new_pistring(strdup(
         " ----------------------------------------\n"
         " The Zen of Pi-Lang: \n"
@@ -78,8 +75,6 @@ Value pi_zen(VM *vm, int argc, Value *argv)
 
 Value sy_argv(VM *vm, int argc, Value *argv)
 {
-    (void)argc;
-    (void)argv;
 
     List *args = list_create(sizeof(Value));
 
@@ -96,7 +91,6 @@ Value sy_argv(VM *vm, int argc, Value *argv)
 
 Value sy_exit(VM *vm, int argc, Value *argv)
 {
-    (void)vm;
 
     int code = 0;
     if (argc > 0)
@@ -114,9 +108,7 @@ Value sy_exit(VM *vm, int argc, Value *argv)
 
 Value sy_platform(VM *vm, int argc, Value *argv)
 {
-    (void)vm;
-    (void)argc;
-    (void)argv;
+
 
 #ifdef __EMSCRIPTEN__
     return NEW_OBJ(new_pistring(strdup("Emscripten")));
@@ -144,18 +136,13 @@ Value sy_platform(VM *vm, int argc, Value *argv)
 
 Value sy_version(VM *vm, int argc, Value *argv)
 {
-    (void)vm;
-    (void)argc;
-    (void)argv;
+
 
     return NEW_OBJ(new_pistring(strdup(PI_VERSION_STRING)));
 }
 
 Value sy_path(VM *vm, int argc, Value *argv)
 {
-    (void)vm;
-    (void)argc;
-    (void)argv;
 
     char cwd[1024];
     if (getcwd(cwd, sizeof(cwd)) != NULL)
@@ -185,10 +172,9 @@ Value sy_env(VM *vm, int argc, Value *argv)
 
 Value sy_gc(VM *vm, int argc, Value *argv)
 {
-    (void)argc;
-    (void)argv;
 
-    run_gc(vm);
+
+    vm_collectGarbage(vm);
     gc_trimHeap();
     return NEW_BOOL(TRUE);
 }
@@ -199,9 +185,6 @@ Value sy_gc(VM *vm, int argc, Value *argv)
 
 Value sy_mem(VM *vm, int argc, Value *argv)
 {
-    (void)vm;
-    (void)argc;
-    (void)argv;
 
 #ifdef __linux__
     struct rusage usage;
@@ -214,9 +197,7 @@ Value sy_mem(VM *vm, int argc, Value *argv)
 
 Value sy_pid(VM *vm, int argc, Value *argv)
 {
-    (void)vm;
-    (void)argc;
-    (void)argv;
+
 
     return NEW_NUM((double)getpid());
 }

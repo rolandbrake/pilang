@@ -68,7 +68,7 @@ class PiFuncDeclExpression : PiExpression {
             if i > 0 {
                 result += ","
             }
-            result += context.setValue(param.nameToken.value)
+            result += context.setFixedValue(param.nameToken.value)
             if param.defaultValue != nil {
                 result += "=" + param.defaultValue.minify(context)
             }

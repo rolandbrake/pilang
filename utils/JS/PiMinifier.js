@@ -377,14 +377,14 @@ const BUILTINS = [
   "zscore",
 ];
 export default class PiMinifier {
-  static minify(source, builtins = BUILTINS) {
+  static minify(source, builtins = BUILTINS, filename = null) {
     try {
       const scanner = new PiScanner(source);
       const tokens = scanner.scanTokens();
       const parser = new PiParser();
       const statements = parser.parse(tokens);
-      // Parameter names and exports are observable outside this source file.
-      const context = new PiContext(builtins, false);
+      // Preserve public names while mangling local bindings.
+      const context = new PiContext(builtins, true, tokens.map(token => token.value).filter(value => typeof value === "string"));
       return {
         success: true,
         code: statements.minify(context),

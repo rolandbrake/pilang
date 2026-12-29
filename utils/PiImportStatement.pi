@@ -36,7 +36,7 @@ class PiImportStatement : PiStatement {
                     bindings.push(
                         binding.name.value +
                         ":" +
-                        context.setValue(local.value)
+                        context.getValue(local.value)
                     )
                 }
             }
@@ -64,7 +64,7 @@ class PiImportStatement : PiStatement {
             if item.tail.kind == "alias" {
                 const alias =
                     context != nil
-                        ? context.setValue(item.tail.alias.value)
+                        ? context.getValue(item.tail.alias.value)
                         : item.tail.alias.value
 
                 result +=
@@ -80,7 +80,7 @@ class PiImportStatement : PiStatement {
             }
         } elif context != nil {
             const local = item.pathParts[-1].value
-            const mangled = context.setValue(local)
+            const mangled = context.getValue(local)
 
             if local != mangled {
                 result += ":" + mangled

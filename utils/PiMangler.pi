@@ -1,8 +1,12 @@
 class PiMangler {
-    constructor() {
+    constructor(reserved = nil) {
         this.counter = 0
         this.map = {}     // original -> minified
         this.reverse = {} // minified -> original
+        this.reserved = reserved != nil ? set(reserved) : set([])
+        for word in ["if", "in", "is", "or", "and", "not", "for", "fun", "let", "var", "nil", "true", "false", "else", "elif", "while", "class", "const", "return", "break", "continue", "import", "switch", "match", "super", "typeof", "debug", "goto"] {
+            this.reserved.add(word)
+        }
     }
 
     // Next name in the sequence a, b, ..., z, ba, bb, ...
@@ -23,7 +27,11 @@ class PiMangler {
     // Returns the minified name for an original name, creating one on first use.
     getName(original) {
         if !(original in this.map) {
-            const newName = this.nextName()
+            let newName = this.nextName()
+            while newName in this.reserved {
+                newName = this.nextName()
+            }
+            this.reserved.add(newName)
             this.map[original] = newName
             this.reverse[newName] = original
         }

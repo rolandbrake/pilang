@@ -8,7 +8,7 @@ This project provides a JavaScript implementation of a formatter and minifier fo
 
 - Parses pilang source into an AST
 - Stable, readable formatting with comment preservation
-- Minification preserves identifiers, including named parameters and module exports
+- Minification shortens local identifiers and preserves imports
 - CLI-style tester for quick local runs
 
 ## Requirements
@@ -30,6 +30,11 @@ You can also call the utility wrapper directly:
 node --experimental-default-type=module utils/JS/PiCli.js fmt path\to\script.pi
 node --experimental-default-type=module utils/JS/PiCli.js min path\to\script.pi
 ```
+
+The minifier preserves built-in and user-module imports. User modules must be
+available when the minified source runs. Use `pilang pack` to create a standalone
+package. The optional third argument from older programmatic callers is accepted
+but no longer affects minification.
 
 ## Programmatic Usage
 
@@ -74,7 +79,7 @@ console.log(minified);
 ## Notes
 
 - Formatting preserves leading/trailing comments and uses indentation rules implemented in the AST node classes.
-- Low-level callers can supply their own `PiContext` to mangle identifiers, but mangling may change named calls and module interfaces.
+- Local identifiers are mangled while named parameters and module-level names remain intact.
 - The list of built-ins used in `PiTester.js` is a good starting point for real scripts.
 
 ## Files of Interest

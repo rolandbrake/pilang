@@ -71,7 +71,7 @@ export default class PiFuncDeclExpression extends PiExpression {
     context.pushScope();
 
     this._params.forEach((param, index) => {
-      const mangled = context.setValue(param.nameToken.value);
+      const mangled = context.setFixedValue(param.nameToken.value);
       str += mangled;
       if (param.defaultValue !== null) {
         str += "=" + param.defaultValue.minify(context);

@@ -28,6 +28,7 @@ import sys.{EXIT_SUCCESS}
 - [plot](plot.md): 2D charts, image display, heatmaps, vector fields, and subplots
 - [plot3d](plot3d.md): 3D surfaces, meshes, wireframes, scatter plots, and camera views
 - [random](random.md): random numbers, choices, and shuffling
+- [runtime](runtime.md): runtime metadata, modules, garbage collection, memory, and VM inspection
 - [stats](stats.md): statistics helpers
 - [string](string.md): string utilities
 - [sys](sys.md): process and runtime information

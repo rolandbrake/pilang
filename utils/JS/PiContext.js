@@ -3,10 +3,10 @@ import PiScopeStack from "./PiScopeStack.js";
 import PiScope from "./PiScope.js";
 
 export default class PiContext {
-  constructor(builtins = [], mangle = true) {
+  constructor(builtins = [], mangle = true, reserved = []) {
     this.scopeStack = new PiScopeStack();
 
-    if (mangle) this.mangler = new PiMangler();
+    if (mangle) this.mangler = new PiMangler(reserved);
     this.builtins = new Set(builtins);
 
     // Create global scope and preload builtins as identity mappings
@@ -25,6 +25,11 @@ export default class PiContext {
     this.scopeStack.pop();
   }
 
+  setFixedValue(name) {
+    this.scopeStack.peek().setValue(name, name);
+    return name;
+  }
+
   /**
    * Declare a variable in the current scope (called for `let`, function params, for-loop vars, etc.)
    * Behavior:
@@ -41,7 +46,7 @@ export default class PiContext {
     const global = this.scopeStack.peekFirst();
 
     // If mangling disabled -> always store identity mapping
-    if (!this.mangler) {
+    if (!this.mangler || this.scopeStack.isGlobalScope()) {
       current.setValue(name, name);
       return name;
     }
@@ -88,9 +93,6 @@ export default class PiContext {
     }
 
     // Not found anywhere: treat as implicit global
-    const global = this.scopeStack.peekFirst();
-    const mangled = this.mangler.getName(name);
-    global.setValue(name, mangled);
-    return mangled;
+    return name;
   }
 }

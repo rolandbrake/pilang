@@ -70,7 +70,7 @@ export default class PiFuncDeclStatement extends PiStatement {
 
     let s = "fun " + mangledName + "(";
     this._params.forEach((param, index) => {
-      const mangledParam = context.setValue(param.nameToken.value);
+      const mangledParam = context.setFixedValue(param.nameToken.value);
       s += mangledParam;
       if (param.defaultValue !== null) {
         s += "=" + param.defaultValue.minify(context);

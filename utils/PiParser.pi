@@ -239,7 +239,8 @@ class PiParser {
 
         let items = [first]
         while true {
-            items.push(this.ImportItem())
+            const item = this.ImportItem()
+            items.push(item)
             if !this.accept(TokenType.COMMA) {
                 break
             }
@@ -275,7 +276,14 @@ class PiParser {
         let pathParts = [this.consume(TokenType.ID, "Expect module name after 'import'.")]
         let tail = nil
 
-        while this.accept(TokenType.DOT) {
+        while true {
+            if this.accept(TokenType.DOT_PROD) {
+                tail = {kind: "wildcard", lastToken: this.previous(), bindings: nil, alias: nil, selector: nil}
+                break
+            }
+            if !this.accept(TokenType.DOT) {
+                break
+            }
             if this.accept(TokenType.MULT) {
                 tail = {kind: "wildcard", lastToken: this.previous(), bindings: nil, alias: nil, selector: nil}
                 break
@@ -292,7 +300,10 @@ class PiParser {
             const alias = this.consume(TokenType.ID, "Expect alias name after ':'.")
             tail = {kind: "alias", alias: alias, lastToken: alias, bindings: nil, selector: nil}
 
-            if this.accept(TokenType.DOT) {
+            if this.accept(TokenType.DOT_PROD) {
+                tail.selector = {kind: "wildcard", lastToken: this.previous(), bindings: nil}
+                tail.lastToken = tail.selector.lastToken
+            } elif this.accept(TokenType.DOT) {
                 if this.accept(TokenType.MULT) {
                     tail.selector = {kind: "wildcard", lastToken: this.previous(), bindings: nil}
                     tail.lastToken = tail.selector.lastToken

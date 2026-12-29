@@ -23,6 +23,7 @@ class PiComprehensionExpression : PiExpression {
     }
 
     minify(context = nil) {
+        context.pushScope()
         let iters = []
         for item in this.iterators {
             const text = context.setValue(item.name.value) + " in " + item.iterable.minify(context)
@@ -33,6 +34,8 @@ class PiComprehensionExpression : PiExpression {
             const text = condition.minify(context)
             conds.push(text)
         }
-        return "[" + this.result.minify(context) + ":" + iters.join(",") + (len(conds) > 0 ? ":" + conds.join(",") : "") + "]"
+        const result = "[" + this.result.minify(context) + ":" + iters.join(",") + (len(conds) > 0 ? ":" + conds.join(",") : "") + "]"
+        context.popScope()
+        return result
     }
 }

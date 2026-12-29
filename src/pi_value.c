@@ -306,6 +306,7 @@ static bool _module_equals(ObjModule *l, ObjModule *r)
     if (l == r) return TRUE;
     return _string_equals(l->name, r->name) AND
            _string_equals(l->path, r->path) AND
+           _string_equals(l->file, r->file) AND
            l->builtin == r->builtin AND
            l->is_main == r->is_main AND
            l->state   == r->state   AND
@@ -488,6 +489,7 @@ static int _module_compare(ObjModule *l, ObjModule *r)
 {
     CMP_RET(_compare_strings(l->name, r->name));
     CMP_RET(_compare_strings(l->path, r->path));
+    CMP_RET(_compare_strings(l->file, r->file));
     CMP_RET(_normalize_compare((int)l->builtin - (int)r->builtin));
     CMP_RET(_normalize_compare((int)l->is_main - (int)r->is_main));
     CMP_RET(_normalize_compare((int)l->state   - (int)r->state));

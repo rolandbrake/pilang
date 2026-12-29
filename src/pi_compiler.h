@@ -201,6 +201,7 @@ bool has_declaredBinding(Compiler *comp, const char *name);
 
 // Debugging and memory management functions
 void dis(Compiler *comp);
+const char *pi_opcodeName(uint8_t opcode);
 void dis_setOutput(FILE *file);
 void free_compiler(Compiler *comp);
 

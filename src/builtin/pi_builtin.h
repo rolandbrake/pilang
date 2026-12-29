@@ -64,6 +64,12 @@ extern BuiltinModule module_time;   // time: Time functions (e.g., now, sleep)
 extern BuiltinModule module_type;   // type: Type functions (e.g., type, typeof)
 extern BuiltinModule module_random; // random: Random number helpers
 extern BuiltinModule module_lang;   // lang: Runtime/language constants (e.g., operator ids)
+extern BuiltinModule module_runtime;
+extern BuiltinModule module_runtimeBundle;
+extern BuiltinModule module_runtimeModules;
+extern BuiltinModule module_runtimeGc;
+extern BuiltinModule module_runtimeMemory;
+extern BuiltinModule module_runtimeVm;
 extern BuiltinModule module_loon;   // loon: LOON parsing
 extern BuiltinModule module_draw3d;
 extern BuiltinModule module_draw;   // draw: 2D canvas (pixel, line, rect, circle, text, …)

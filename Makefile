@@ -72,6 +72,7 @@ COMMON_BUILTIN_SRCS := \
 	src/builtin/pi_type.c \
 	src/builtin/pi_random.c \
 	src/builtin/pi_lang.c \
+	src/builtin/pi_runtime.c \
 	src/builtin/pi_loon.c \
 	src/builtin/pi_obj.c \
 	src/builtin/pi_methods.c \

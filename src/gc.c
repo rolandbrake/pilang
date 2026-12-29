@@ -174,6 +174,7 @@ size_t gc_objectBytes(Object *obj)
         return sizeof(*module) +
                (module->name ? strlen(module->name) + 1 : 0) +
                (module->path ? strlen(module->path) + 1 : 0) +
+               (module->file ? strlen(module->file) + 1 : 0) +
                _gc_listBytes(module->code) + _gc_listBytes(module->constants) + _gc_listBytes(module->names) +
                _gc_tableBytes(module->instrs) + _gc_tableBytes(module->globals);
     }
@@ -661,6 +662,7 @@ void free_object(Object *obj)
         ObjModule *module = (ObjModule *)obj;
         free(module->name);
         free(module->path);
+        free(module->file);
         if (module->code)
             list_free(module->code);
         if (module->constants)

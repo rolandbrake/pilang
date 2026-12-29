@@ -63,6 +63,7 @@ export default class PiForStatement extends PiStatement {
   }
 
   minify(context) {
+    context.pushScope();
     // _init is always a variable
     let name = this._init._name;
     let mangled = context.setValue(name);
@@ -74,6 +75,8 @@ export default class PiForStatement extends PiStatement {
 
     let head = `for(${mangled} in ${expr})`;
 
-    return head + this._body.minify(context);
+    const result = head + this._body.minify(context);
+    context.popScope();
+    return result;
   }
 }

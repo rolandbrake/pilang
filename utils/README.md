@@ -8,7 +8,7 @@ The native Pilang CLI runs the PX tool directly, so `fmt` and `min` do not requi
 
 - Parses pilang source into an AST
 - Stable, readable formatting with comment preservation
-- Minification preserves identifiers, including named parameters and module exports
+- Minification shortens local identifiers and preserves imports
 - CLI-style tester for quick local runs
 
 ## Requirements
@@ -23,6 +23,9 @@ Format or minify a file in place from the repository root:
 pilang fmt path\to\script.pi
 pilang min path\to\script.pi
 ```
+
+`min` preserves built-in and user-module imports. User modules must be available
+when the minified source runs. Use `pilang pack` to create a standalone package.
 
 You can run the compiled tool directly:
 
@@ -44,7 +47,7 @@ println(result.code)
 
 ### Minifier
 
-The minifier removes whitespace while preserving identifiers, including named parameters and exports used by other modules.
+The minifier removes whitespace and shortens local identifiers. Named parameters and module-level names remain intact for named calls and imports.
 
 ```pi
 import PiMinifier.{minifySource}
@@ -53,11 +56,13 @@ const result = minifySource("let counter = 1 + 2")
 println(result.code)
 ```
 
+The optional third argument from older callers is accepted but no longer affects
+minification; imports are always retained.
+
 ## Notes
 
 - Formatting preserves leading/trailing comments and uses indentation rules implemented in the AST node classes.
 - Scope indentation uses one tab per level.
-- Low-level callers can supply their own `PiContext` if they explicitly want identifier mangling; it may change named calls and module interfaces.
 
 ## Files of Interest
 

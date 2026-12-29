@@ -35,7 +35,7 @@ for line in _BUILTIN_NAMES {
 // Minifies Pilang source. Pilang has no try/catch, so a scan or parse error
 // stops execution with its message instead of returning {success: false}.
 // Usage: import PiMinifier.{minifySource}
-fun minifySource(source, builtins = nil) {
+fun minifySource(source, builtins = nil, sourcePath = nil) {
     if builtins == nil {
         builtins = _BUILTINS
     }
@@ -43,8 +43,12 @@ fun minifySource(source, builtins = nil) {
     const tokens = scanner.scanTokens()
     const parser = PiParser()
     const statements = parser.parse(tokens)
-    // Parameter names and module exports are observable across calls and files.
-    // Preserve identifiers; low-level callers can opt into mangling with PiContext.
-    const context = PiContext(builtins, false)
+    let reserved = []
+    for token in tokens {
+        if is_str(token.value) {
+            reserved.push(token.value)
+        }
+    }
+    const context = PiContext(builtins, true, reserved)
     return {success: true, code: statements.minify(context)}
 }

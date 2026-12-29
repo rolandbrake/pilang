@@ -299,7 +299,12 @@ export default class PiParser {
     ];
     let tail = null;
 
-    while (this.match(TokenType.DOT)) {
+    while (true) {
+      if (this.match(TokenType.DOT_PROD)) {
+        tail = { kind: "wildcard", lastToken: this.previous() };
+        break;
+      }
+      if (!this.match(TokenType.DOT)) break;
       if (this.match(TokenType.MULT)) {
         tail = { kind: "wildcard", lastToken: this.previous() };
         break;
@@ -340,7 +345,10 @@ export default class PiParser {
       const alias = this.consume(TokenType.ID, "Expect alias name after ':'.");
       tail = { kind: "alias", alias, lastToken: alias };
 
-      if (this.match(TokenType.DOT)) {
+      if (this.match(TokenType.DOT_PROD)) {
+        tail.selector = { kind: "wildcard", lastToken: this.previous() };
+        tail.lastToken = tail.selector.lastToken;
+      } else if (this.match(TokenType.DOT)) {
         if (this.match(TokenType.MULT)) {
           tail.selector = { kind: "wildcard", lastToken: this.previous() };
           tail.lastToken = tail.selector.lastToken;

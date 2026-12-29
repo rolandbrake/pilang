@@ -16,8 +16,11 @@ export default class PiComprehensionExpression extends PiExpression {
   }
 
   minify(context) {
+    context.pushScope();
     const iterators = this.iterators.map(item => `${context.setValue(item.name.value)} in ${item.iterable.minify(context)}`).join(",");
     const conditions = this.conditions.map(item => item.minify(context)).join(",");
-    return "[" + this.result.minify(context) + ":" + iterators + (conditions ? ":" + conditions : "") + "]";
+    const result = "[" + this.result.minify(context) + ":" + iterators + (conditions ? ":" + conditions : "") + "]";
+    context.popScope();
+    return result;
   }
 }
