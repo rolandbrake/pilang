@@ -524,7 +524,7 @@ static Instruction *_vm_instrForOffset(VM *vm, int target_offset)
     {
         Function *fn = (Function *)vm->function;
 
-        /* Natives have no bytecode — return NULL so vm_error shows
+        /* Natives have no bytecode â€” return NULL so vm_error shows
          * "unknown location" instead of some random <global> instruction. */
         if (FUNC_HAS_FLAG(fn, FUNC_NATIVE))
             return NULL;
@@ -991,9 +991,8 @@ static inline Value *_global_slot(VM *vm, uint8_t index, const char *name)
 
 static inline int _resolve_localSlot(VM *vm, int local)
 {
-    if (vm->comp_sp > 0)
+    for (int top = vm->comp_sp - 1; top >= 0; top--)
     {
-        int top = vm->comp_sp - 1;
         CompFrame *frame = &vm->comp_frames[top];
         if (vm->bp == frame->bp && local >= frame->local_base)
             return frame->base + (local - frame->local_base);
@@ -3700,9 +3699,9 @@ OP_PUSH_RANGE:
         Value start = _pop_stack(vm);
 
         if (!IS_NUM(start) || !IS_NUM(end))
-            vm_error(vm, "PiRange `start` and `end` must be numbers.");
+            vm_error(vm, "PiRange [start] and [end] must be numbers.");
         if (!IS_NIL(step) && !IS_NUM(step))
-            vm_error(vm, "PiRange `step` must be nil or a number.");
+            vm_error(vm, "PiRange [step] must be nil or a number.");
         double _start = as_number(start);
         double _end = as_number(end);
         double _step = IS_NIL(step) ? ((_start < _end) ? 1.0 : -1.0) : as_number(step);
@@ -3792,11 +3791,12 @@ OP_COMP_APPEND:
         Value value = _pop_stack(vm);
         int slot = _resolve_localSlot(vm, local);
         if (slot < vm->bp || slot >= vm->sp)
-            vm_error(vm, "List append local expects a list target.");
+            vm_error(vm, "Comprehension append expects a collection target.");
         Value target = vm->stack[slot];
-        if (!IS_LIST(target))
-            vm_error(vm, "List append local expects a list target.");
-        _vm_listAppendValue(AS_LIST(target), value);
+        if (IS_LIST(target))
+            _vm_listAppendValue(AS_LIST(target), value);
+        else
+            vm_error(vm, "Comprehension append expects a collection target.");
         VM_DISPATCH_SAFE();
     }
 
@@ -3804,7 +3804,7 @@ OP_COMP_BEGIN:
     {
         int local_base = code[pc++];
         if (vm->comp_sp >= COMP_MAX)
-            vm_error(vm, "Too many nested list comprehensions.");
+            vm_error(vm, "Too many nested comprehensions.");
         List *list = list_create(sizeof(Value));
         Object *l_obj = add_obj(vm, new_list(list));
         PiList *plist = (PiList *)l_obj;
@@ -3820,12 +3820,13 @@ OP_COMP_BEGIN:
 OP_COMP_END:
     {
         if (vm->comp_sp <= 0)
-            vm_error(vm, "List comprehension end without a matching begin.");
-        if (!IS_LIST(_peek_stack(vm)))
-            vm_error(vm, "List comprehension end expects a list accumulator.");
+            vm_error(vm, "Comprehension end without a matching begin.");
+        Value result = _peek_stack(vm);
+        if (!IS_LIST(result))
+            vm_error(vm, "Comprehension end expects a collection accumulator.");
         int top = vm->comp_sp - 1;
         if (vm->comp_frames[top].base != vm->sp - 1)
-            vm_error(vm, "List comprehension stack is unbalanced.");
+            vm_error(vm, "Comprehension stack is unbalanced.");
         vm->comp_sp--;
         VM_DISPATCH_SAFE();
     }

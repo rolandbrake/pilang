@@ -1,0 +1,41 @@
+import sys
+
+let nums = [-2, -1, 0, 1, 2, 2, 3]
+assert([x * x : x in 0..10 : x % 2 == 0] == [0, 4, 16, 36, 64], "list filters")
+assert(tuple([x * x : x in nums : x > 0]) == (1, 4, 4, 9), "tuple order and duplicates")
+assert(tuple([x : x in []]) == (), "empty tuple")
+assert(tuple([x : x in nums : false]) == (), "filtered empty tuple")
+assert(tuple([x + y : x in 0..2, y in 0..2]) == (0, 1, 1, 2), "multiple tuple iterators")
+assert([tuple([x : x in 0..2]) : y in 0..2] == [(0, 1), (0, 1)], "tuple inside list")
+assert(tuple([x > 0 ? x : -x : x in nums]) == (2, 1, 0, 1, 2, 2, 3), "ternary tuple result")
+
+fun value(x) {
+    sys.gc()
+    return [x]
+}
+fun collections(offset) {
+    let t = tuple([value(x + offset) : x in 0..3])
+    let nested = [tuple([y + x : y in 0..x]) : x in 0..3]
+    return [t, nested, offset]
+}
+let result = collections(5)
+assert(result[0] == ([5], [6], [7]) && result[1] == [(), (1,), (2, 3)] && result[2] == 5, "local slots, nesting and garbage collection")
+assert({a: 1, b: 2}.b == 2 && (1, 2) == tuple([1, 2]), "ordinary literals unchanged")
+let ordinary = {first: 1, second: 2 in nums}
+assert(ordinary.first == 1 && ordinary.second == true, "map literal membership value")
+let x = 99
+let scoped = [x : x in 0..2]
+assert(x == 99 && scoped == [0, 1], "iterator shadows outer variable")
+assert([len([y : y in 0..x]) : x in 0..3] == [0, 1, 2], "nested list reads outer iterator")
+let step = 2
+let enabled = false
+assert([x : x in 0..6:step] == [0, 2, 4], "named range step")
+assert([x : x in (0..6) : enabled] == [], "named filter after parenthesized range")
+assert([x : x in (0..10:(step + 1))] == [0, 3, 6, 9], "computed range step")
+assert([x : x in "ab"] == ["a", "b"], "string input")
+assert([x : x in (1, 2)] == [1, 2], "tuple input")
+assert(#([x : x in {1, 2}]) == 2, "set input")
+assert([x : x in {only: 1}] == ["only"], "map yields keys")
+
+let unique = set([x * x : x in nums])
+assert(#unique == 4 && 9 in unique, "set from comprehension")

@@ -72,13 +72,13 @@ static void _emit_defaultReturn(Compiler *comp)
     _emit_nilReturn(comp);
 }
 
-static void _emit_listComprehension(Parser *parser);
+static void _emit_comprehension(Parser *parser, PiTokenType close);
 static int _emit_literalFill(Parser *parser, double _previous, double endpoint, Token token);
 
 static bool _call_hasSpreadArgs(Parser *parser);
 
 static bool _list_hasSpreadItems(Parser *parser);
-static bool _list_isComprehension(Parser *parser);
+static bool _is_comprehension(Parser *parser, PiTokenType close);
 
 static bool _map_hasSpreadItems(Parser *parser);
 static bool _is_mapEntry(Parser *parser);
@@ -137,7 +137,7 @@ typedef struct
     Segment conditions;
     int end_index;
     bool has_conditions;
-} ListComprehension;
+} Comprehension;
 
 static bool _is_functionLiteral(Parser *parser, int index)
 {
@@ -506,90 +506,130 @@ static void _emit_setLiteral(Parser *parser)
     emit_16u(parser->comp, OP_PUSH_SET, "", size);
 }
 
-static bool _scan_listComprehension(Parser *parser, ListComprehension *comp)
+// True if tokens[index] starts a binding clause: "name in ..."
+static bool _is_binding(Parser *parser, int index)
 {
-    int index = parser->current;
-    int paren_depth = 0;
-    int bracket_depth = 1;
-    int brace_depth = 0;
-    int ternary_depth = 0;
-    int first_colon = -1;
-    int second_colon = -1;
+    return parser->tokens[index].type == TK_ID && parser->tokens[index + 1].type == TK_IN;
+}
 
-    while (parser->tokens[index].type != TK_EOF)
+// After a range, a lone number or name (optionally negative) is the step.
+// Anything longer is a condition.
+static bool _is_simpleStep(Parser *parser, int i, PiTokenType close)
+{
+    if (parser->tokens[i].type == TK_MINUS)
+        i++;
+    if (parser->tokens[i].type != TK_NUM && parser->tokens[i].type != TK_ID)
+        return FALSE;
+    PiTokenType next = parser->tokens[i + 1].type;
+    return next == TK_COLON || next == TK_COMMA || next == close;
+}
+
+static bool _scan_comprehension(Parser *parser, PiTokenType close, Comprehension *comp, bool warn)
+{
+    int parens = 0, brackets = 0, braces = 0;
+    int ternaries = 0;
+    int colons[3];
+    int colon_count = 0;
+    int first_comma = -1;
+    int binding = -1;      // loop variable of the current binding clause
+    bool in_range = FALSE; // that clause has a range still waiting for a step
+
+    for (int index = parser->current; parser->tokens[index].type != TK_EOF; index++)
     {
-        Token token = parser->tokens[index];
-
-        switch (token.type)
+        PiTokenType type = parser->tokens[index].type;
+        if (parens == 0 && brackets == 0 && braces == 0)
         {
-        case TK_LPAREN:
-            paren_depth++;
-            break;
-        case TK_RPAREN:
-            if (paren_depth > 0)
-                paren_depth--;
-            break;
-        case TK_LBRACKET:
-            bracket_depth++;
-            break;
-        case TK_RBRACKET:
-            bracket_depth--;
-            if (bracket_depth == 0)
+            if (type == close)
             {
-                if (first_colon == -1)
+                if (colon_count == 0)
                     return FALSE;
-
-                comp->result.start = parser->current;
-                comp->result.end = first_colon;
-                comp->iterators.start = first_colon + 1;
-                comp->iterators.end = (second_colon == -1) ? index : second_colon;
-                comp->conditions.start = (second_colon == -1) ? index : second_colon + 1;
-                comp->conditions.end = index;
-                comp->has_conditions = second_colon != -1;
+                // Comprehensions need "name in"
+                // after the first ':', else this is something like (0..n:k).
+                if (!_is_binding(parser, colons[0] + 1))
+                    return FALSE;
+                if (first_comma >= 0 && first_comma < colons[0])
+                    return FALSE;
+                if (colon_count > 2)
+                    p_error("Too many comprehension clause separators.", parser->tokens[index].line,
+                            parser->tokens[index].column);
+                int condition = colon_count > 1 ? colons[1] : index;
+                comp->result = (Segment){parser->current, colons[0]};
+                comp->iterators = (Segment){colons[0] + 1, condition};
+                comp->conditions = (Segment){condition < index ? condition + 1 : index, index};
+                comp->has_conditions = condition < index;
                 comp->end_index = index;
                 return TRUE;
             }
+            if (type == TK_COMMA && first_comma == -1)
+                first_comma = index;
+            if (colon_count > 0 && _is_binding(parser, index) &&
+                (parser->tokens[index - 1].type == TK_COLON || parser->tokens[index - 1].type == TK_COMMA))
+            {
+                binding = index;
+                in_range = FALSE;
+            }
+            if (type == TK_DBDOTS && binding >= 0)
+                in_range = TRUE;
+            if (type == TK_COMMA)
+                in_range = FALSE;
+            if (type == TK_QUESTION)
+                ternaries++;
+            if (type == TK_COLON)
+            {
+                if (ternaries > 0)
+                    ternaries--;
+                else if (in_range && _is_simpleStep(parser, index + 1, close))
+                {
+                    if (warn && !is_lookUp(parser->comp))
+                        p_warningf(parser->tokens[index].line, parser->tokens[index].column,
+                                   "This ':' is interpreted as a range step, not a comprehension filter. "
+                                   "Parenthesize the stepped range, or parenthesize the range before the filter.");
+                    in_range = FALSE; // Range step: leave this ':' inside the iterable.
+                }
+                else if (colon_count < 3)
+                {
+                    colons[colon_count++] = index;
+                    in_range = FALSE;
+                    binding = -1;
+                }
+                else
+                    return FALSE;
+            }
+        }
+        switch (type)
+        {
+        case TK_LPAREN:
+            parens++;
+            break;
+        case TK_RPAREN:
+            if (--parens < 0)
+                return FALSE;
+            break;
+        case TK_LBRACKET:
+            brackets++;
+            break;
+        case TK_RBRACKET:
+            if (--brackets < 0)
+                return FALSE;
             break;
         case TK_LBRACE:
-            brace_depth++;
+            braces++;
             break;
         case TK_RBRACE:
-            if (brace_depth > 0)
-                brace_depth--;
-            break;
-        case TK_QUESTION:
-            if (paren_depth == 0 && bracket_depth == 1 && brace_depth == 0)
-                ternary_depth++;
-            break;
-        case TK_COLON:
-            if (paren_depth == 0 && bracket_depth == 1 && brace_depth == 0)
-            {
-                if (ternary_depth > 0)
-                    ternary_depth--;
-                else if (first_colon == -1)
-                    first_colon = index;
-                else if (second_colon == -1)
-                    second_colon = index;
-                else
-                    p_errorf(token.line, token.column,
-                             "List comprehensions support at most one iterator clause and one condition clause separator.");
-            }
+            if (--braces < 0)
+                return FALSE;
             break;
         default:
             break;
         }
-
-        index++;
     }
-
     return FALSE;
 }
 
-static bool _list_isComprehension(Parser *parser)
+static bool _is_comprehension(Parser *parser, PiTokenType close)
 {
-    ListComprehension comp;
-
-    return _scan_listComprehension(parser, &comp);
+    Comprehension comp;
+    return _scan_comprehension(parser, close, &comp, FALSE);
 }
 
 static void _compile_segmentExpr(Parser *parser, Segment segment, const char *message)
@@ -631,17 +671,17 @@ static int _parse_compIterators(Parser *parser, Segment segment, ComprehensionIt
         if (count >= max_iters)
         {
             Token token = parser->tokens[index];
-            p_errorf(token.line, token.column, "Too many iterators in list comprehension.");
+            p_errorf(token.line, token.column, "Too many iterators in comprehension.");
         }
 
         Token name = parser->tokens[index++];
         if (name.type != TK_ID)
-            p_errorf(name.line, name.column, "Expect iterator variable name in list comprehension.");
+            p_errorf(name.line, name.column, "Expect iterator variable name in comprehension.");
 
         if (index >= segment.end || parser->tokens[index].type != TK_IN)
         {
             Token token = parser->tokens[index < segment.end ? index : segment.end - 1];
-            p_errorf(token.line, token.column, "Expect 'in' after iterator variable in list comprehension.");
+            p_errorf(token.line, token.column, "Expect 'in' after iterator variable in comprehension.");
         }
         index++;
 
@@ -687,7 +727,7 @@ static int _parse_compIterators(Parser *parser, Segment segment, ComprehensionIt
         }
 
         if (expr_start == index)
-            p_errorf(name.line, name.column, "Expect iterable expression after 'in' in list comprehension.");
+            p_errorf(name.line, name.column, "Expect iterable expression after 'in' in comprehension.");
 
         iters[count].name = name;
         iters[count].iterable.start = expr_start;
@@ -714,7 +754,7 @@ static int _parse_compConditions(Parser *parser, Segment segment, Segment *conds
         if (count >= max_conds)
         {
             Token token = parser->tokens[index];
-            p_errorf(token.line, token.column, "Too many conditions in list comprehension.");
+            p_errorf(token.line, token.column, "Too many conditions in comprehension.");
         }
 
         int expr_start = index;
@@ -769,25 +809,25 @@ static int _parse_compConditions(Parser *parser, Segment segment, Segment *conds
     return count;
 }
 
-static void _emit_listCompLoops(Parser *parser, ListComprehension *comp,
-                                ComprehensionIterator *iters, int iter_count,
-                                Segment *conds, int cond_count,
-                                int iter_index, int acc_slot)
+static void _emit_compLoops(Parser *parser, Comprehension *comp,
+                            ComprehensionIterator *iters, int iter_count,
+                            Segment *conds, int cond_count,
+                            int iter_index, int acc_slot)
 {
     if (iter_index == iter_count)
     {
-        // expressions and list comprehension expression, and append the resulting value to the list.
+        // Apply filters before evaluating and inserting the result.
         int jumps[32];
         int jump_count = 0;
 
         for (int i = 0; i < cond_count; i++)
         {
-            _compile_segmentExpr(parser, conds[i], "Invalid list comprehension condition.");
-            // Emit a jump if false instruction to jump over the list comprehension expression if the condition is false
+            _compile_segmentExpr(parser, conds[i], "Invalid comprehension condition.");
+            // Emit a jump if false instruction to jump over the comprehension expression if the condition is false
             jumps[jump_count++] = emit_16u(parser->comp, OP_JUMP_IF_FALSE, "", 0);
         }
 
-        _compile_segmentExpr(parser, comp->result, "Invalid list comprehension expression.");
+        _compile_segmentExpr(parser, comp->result, "Invalid comprehension expression.");
         emit_8u(parser->comp, OP_COMP_APPEND, "<comp>", acc_slot);
 
         for (int i = 0; i < jump_count; i++)
@@ -799,8 +839,8 @@ static void _emit_listCompLoops(Parser *parser, ListComprehension *comp,
 
     set_pos(parser, parser->tokens[iters[iter_index].iterable.start]);
 
-    _compile_segmentExpr(parser, iters[iter_index].iterable, 
-        "Invalid list comprehension iterator expression.");
+    _compile_segmentExpr(parser, iters[iter_index].iterable,
+                         "Invalid comprehension iterator expression.");
     emit(parser->comp, OP_PUSH_ITER);
 
     set_pos(parser, iter_token);
@@ -811,7 +851,7 @@ static void _emit_listCompLoops(Parser *parser, ListComprehension *comp,
     add_variable(parser->comp, token_value(iter_token));
     push_loop(parser->comp, address - 2, TRUE);
 
-    _emit_listCompLoops(parser, comp, iters, iter_count, conds, cond_count, iter_index + 1, acc_slot);
+    _emit_compLoops(parser, comp, iters, iter_count, conds, cond_count, iter_index + 1, acc_slot);
 
     pop_scope(parser->comp);
     pop_loop(parser->comp, address - 2);
@@ -819,24 +859,29 @@ static void _emit_listCompLoops(Parser *parser, ListComprehension *comp,
     patch_jump(parser->comp, address);
 }
 
-static void _emit_listComprehension(Parser *parser)
+static void _emit_comprehension(Parser *parser, PiTokenType close)
 {
-    ListComprehension comp;
-    if (!_scan_listComprehension(parser, &comp))
+    Comprehension comp;
+    if (!_scan_comprehension(parser, close, &comp, TRUE))
         return;
 
     ComprehensionIterator iters[16];
     Segment conds[32];
     int iter_count = _parse_compIterators(parser, comp.iterators, iters, 16);
+    if (comp.has_conditions && comp.conditions.start == comp.conditions.end)
+    {
+        Token token = parser->tokens[comp.conditions.end];
+        p_error("Expect a condition after comprehension separator.", token.line, token.column);
+    }
     int cond_count = comp.has_conditions ? _parse_compConditions(parser, comp.conditions, conds, 32) : 0;
 
     if (iter_count == 0)
     {
         Token token = parser->tokens[comp.iterators.start];
-        p_errorf(token.line, token.column, "List comprehension requires at least one iterator.");
+        p_errorf(token.line, token.column, "Comprehension requires at least one iterator.");
     }
 
-    // Create local metadata for the result list so iterator locals keep their
+    // Create local metadata for the accumulator so iterator locals keep their
     // normal relative slots inside the comprehension.
     char hidden_name[32];
     snprintf(hidden_name, sizeof(hidden_name), "<comp_%d>", comp.result.start);
@@ -844,12 +889,12 @@ static void _emit_listComprehension(Parser *parser)
     int acc_slot = get_local(parser->comp, hidden_name);
     emit_8u(parser->comp, OP_COMP_BEGIN, "<comp>", acc_slot);
 
-    _emit_listCompLoops(parser, &comp, iters, iter_count, conds, cond_count, 0, acc_slot);
+    _emit_compLoops(parser, &comp, iters, iter_count, conds, cond_count, 0, acc_slot);
 
     emit(parser->comp, OP_COMP_END);
     remove_locals(parser->comp, 1);
     parser->current = comp.end_index;
-    _consume(parser, TK_RBRACKET, "Expect ']' after list comprehension.");
+    _consume(parser, close, "Expect closing delimiter after comprehension.");
 }
 
 static Token _peek(Parser *parser)
@@ -3976,6 +4021,10 @@ static void _primary(Parser *parser)
         }
         else
         {
+            if (_is_comprehension(parser, TK_RPAREN))
+                p_error("Tuple comprehensions are not supported; use tuple([...]) instead.",
+                        _peek(parser).line, _peek(parser).column);
+
             // Empty tuple: ()
             if (_check(parser, TK_RPAREN))
             {
@@ -4199,8 +4248,8 @@ static void _primary(Parser *parser)
         if (_match(parser, TK_RBRACKET))
             emit_16u(parser->comp, OP_PUSH_LIST, "", 0);
 
-        else if (_list_isComprehension(parser))
-            _emit_listComprehension(parser);
+        else if (_is_comprehension(parser, TK_RBRACKET))
+            _emit_comprehension(parser, TK_RBRACKET);
 
         else if (_list_hasSpreadItems(parser))
             _emit_spreadListLiteral(parser);

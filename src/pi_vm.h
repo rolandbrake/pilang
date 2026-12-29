@@ -20,7 +20,7 @@ typedef int InterruptFlag;
 
 #define STACK_MAX 4096     // max stack size
 #define ITER_MAX 256       // max iterator stack size
-#define COMP_MAX STACK_MAX // max nested list-comprehension contexts
+#define COMP_MAX STACK_MAX // max nested comprehension contexts
 
 #define RUN_STEPS 1024 // max number of instructions to run
 
@@ -126,7 +126,7 @@ typedef int InterruptFlag;
 
 #define TO_PRIM(vm, v, is_str) (IS_MAP(v) ? _to_primitive(vm, v, is_str) : (v))
 
-// For non-MAP values this is zero cost — just returns the value itself
+// For non-MAP values this is zero cost â€” just returns the value itself
 #define TO_PRIM_NUM(v) (IS_MAP(v) ? _to_primitive(vm, v, FALSE) : (v))
 #define TO_PRIM_STR(v) (IS_MAP(v) ? _to_primitive(vm, v, TRUE) : (v))
 
@@ -136,8 +136,8 @@ typedef int InterruptFlag;
 
 typedef struct
 {
-    int base;       // Stack slot holding the comprehension result list.
-    int local_base; // Compiler local-slot base redirected to that list.
+    int base;       // Stack slot holding the comprehension result collection.
+    int local_base; // Compiler local-slot base redirected to that collection.
     int bp;         // Function base pointer active when the frame was opened.
 } CompFrame;
 
@@ -193,7 +193,7 @@ typedef struct VM
     Object *iters[STACK_MAX]; // Iterator stack to support loops and iteration constructs.
     int iter_sp;              // Iterator Stack Pointer: Tracks the top of the iterator stack.
 
-    CompFrame comp_frames[COMP_MAX]; // Active list-comprehension contexts.
+    CompFrame comp_frames[COMP_MAX]; // Active comprehension contexts.
     int comp_sp;
 
     // UpValue *openUpvalues[STACK_MAX]; // Stack of open upvalues used in nested functions.

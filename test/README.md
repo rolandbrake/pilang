@@ -10,7 +10,7 @@ Pilang tests are organized by language area:
 Conventions:
 
 - Files inside folders starting with `_` are fixtures and are not executed directly.
-- Test files with `_fail` in the name are expected to fail.
+- Test files with `_fail` in the name or ending in `Fail` are expected to fail.
 - All other `.pi` files are expected to pass.
 
 Run the suite with:

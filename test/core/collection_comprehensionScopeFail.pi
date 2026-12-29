@@ -1,0 +1,2 @@
+let result = [x : x in 0..3]
+println(x)

@@ -40,7 +40,7 @@ def is_fixture(path: Path) -> bool:
 
 def is_expected_failure(path: Path) -> bool:
     name = path.stem.lower()
-    return "_fail" in name or name.startswith("fail_")
+    return "_fail" in name or name.startswith("fail_") or path.stem.endswith("Fail")
 
 
 def normalize_output(text: str) -> str:
