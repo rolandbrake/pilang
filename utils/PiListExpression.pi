@@ -27,7 +27,8 @@ class PiListExpression : PiExpression {
     hashSource() {
         let parts = []
         for expr in this._exprs {
-            parts.push(str(expr.hashCode()))
+            const hash = str(expr.hashCode())
+            parts.push(hash)
         }
         return "list:" + parts.join(",")
     }
@@ -48,7 +49,8 @@ class PiListExpression : PiExpression {
         for i in 1..len(this._exprs) {
             const expr = this._exprs[i]
             const compact = expr.compactFormat()
-            formatted.push(compact != nil ? compact : expr.format(0).trim())
+            const text = compact != nil ? compact : expr.format(0).trim()
+            formatted.push(text)
         }
         return formatted
     }

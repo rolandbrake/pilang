@@ -14,7 +14,8 @@ class PiFunctionExpression : PiExpression {
     hashSource() {
         let parts = []
         for arg in this._args {
-            parts.push(str(arg.hashCode()))
+            const hash = str(arg.hashCode())
+            parts.push(hash)
         }
         return "call:" + str(this._name.hashCode()) + ":" + parts.join(",")
     }
@@ -22,13 +23,15 @@ class PiFunctionExpression : PiExpression {
     format(indent = 0, comments = nil, parentPrecedence = INF) {
         const length = len(this._args)
         let s = this._name.format(indent) + "("
+        const padding = this.indent(indent)
 
         for i in 0..length {
-            s += this._args[i].format(0, comments)
+            let arg = this._args[i].format(indent, comments)
+            if #padding > 0 && arg[0:#padding] == padding { arg = arg[#padding:] }
+            s += arg
             if i < length - 1 {
                 if length > 4 {
-                    const alignment = this._start.column - 4
-                    s += ",\n " + (alignment > 0 ? " " * alignment : "")
+                    s += ",\n" + this.indent(indent + 2)
                 } else {
                     s += ", "
                 }

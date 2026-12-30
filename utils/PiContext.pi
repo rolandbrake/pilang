@@ -20,7 +20,8 @@ class PiContext {
     }
 
     pushScope() {
-        this.scopeStack.push(PiScope())
+        const scope = PiScope()
+        this.scopeStack.push(scope)
     }
 
     popScope() {

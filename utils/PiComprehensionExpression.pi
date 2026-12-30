@@ -15,11 +15,15 @@ class PiComprehensionExpression : PiExpression {
             iters.push(text)
         }
         let conds = []
-        for condition in this.conditions {
-            const text = condition.format(0)
-            conds.push(text)
+        if len(this.conditions) > 0 {
+            for condition in this.conditions {
+                const text = condition.format(0)
+                conds.push(text)
+            }
         }
-        return this.indent(indent) + "[" + this.result.format(0) + " : " + iters.join(", ") + (len(conds) > 0 ? " : " + conds.join(", ") : "") + "]"
+        let result = this.indent(indent) + "[" + this.result.format(0) + " : " + iters.join(", ")
+        if len(conds) > 0 { result += " : " + conds.join(", ") }
+        return result + "]"
     }
 
     minify(context = nil) {
@@ -30,11 +34,17 @@ class PiComprehensionExpression : PiExpression {
             iters.push(text)
         }
         let conds = []
-        for condition in this.conditions {
-            const text = condition.minify(context)
-            conds.push(text)
+        if len(this.conditions) > 0 {
+            for condition in this.conditions {
+                const text = condition.minify(context)
+                conds.push(text)
+            }
         }
-        const result = "[" + this.result.minify(context) + ":" + iters.join(",") + (len(conds) > 0 ? ":" + conds.join(",") : "") + "]"
+        const resultText = this.result.minify(context)
+        const iteratorText = iters.join(",")
+        let result = "[" + resultText + ":" + iteratorText
+        if len(conds) > 0 { result += ":" + conds.join(",") }
+        result += "]"
         context.popScope()
         return result
     }

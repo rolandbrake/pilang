@@ -189,7 +189,8 @@ class PiScanner {
     }
 
     pushComment(text, kind, line, column) {
-        this.pendingComments.push({text: text.trim(), kind: kind, line: line, column: column})
+        const trimmed = text.trim()
+        this.pendingComments.push({text: trimmed, kind: kind, line: line, column: column})
     }
 
     scanString(quote) {

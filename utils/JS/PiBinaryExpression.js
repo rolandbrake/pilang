@@ -86,14 +86,19 @@ export default class PiBinaryExpression extends PiExpression {
     } else {
       // Format on a single line
       const left = this.left.format(indent, comments, precedence);
-      const right = this.right.format(0, comments, precedence); // right side has 0 indent as it's on the same line
+      let right = this.right.format(indent, comments, precedence);
+      const padding = this.indent(indent);
+      if (padding && right.startsWith(padding)) right = right.slice(padding.length);
       result = left + op + right;
     }
 
     result += this.name === "[" ? "]" : "";
 
     if (precedence >= parentPrecedence && this.name !== "[" && this.type !== TokenType.DOT) {
-      result = "(" + result + ")";
+      const padding = this.indent(indent);
+      result = padding && result.startsWith(padding)
+        ? padding + "(" + result.slice(padding.length) + ")"
+        : "(" + result + ")";
     }
 
     return result;

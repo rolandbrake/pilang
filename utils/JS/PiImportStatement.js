@@ -38,10 +38,12 @@ export default class PiImportStatement extends PiStatement {
   }
 
   format(indent = 0) {
-    let result = this.indent(indent);
-    result += this.formatComments(this._importToken, indent, "leading");
+    let result = this.formatComments(this._importToken, indent, "leading");
+    if (!result || result.endsWith("\n")) result += this.indent(indent);
     result += "import " + this._items.map((item) => this.formatItem(item)).join(", ");
-    result += ";";
+    result += this.formatComments(this._semicolon, indent, "leading") + ";";
+    result += this.formatComments(this._items[this._items.length - 1].lastToken, indent, "trailing");
+    result += this.formatComments(this._semicolon, indent, "trailing");
     return result;
   }
 

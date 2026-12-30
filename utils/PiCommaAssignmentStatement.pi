@@ -13,7 +13,8 @@ class PiCommaAssignmentStatement : PiStatement {
     format(indent = 0) {
         let targets = []
         for target in this._targets {
-            targets.push(target.format(0).trim())
+            const text = target.format(0).trim()
+            targets.push(text)
         }
 
         let expressions = []
@@ -32,7 +33,8 @@ class PiCommaAssignmentStatement : PiStatement {
     minify(context = nil) {
         let targets = []
         for target in this._targets {
-            targets.push(target.minify(context))
+            const text = target.minify(context)
+            targets.push(text)
         }
 
         let expressions = []

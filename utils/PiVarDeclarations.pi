@@ -26,11 +26,18 @@ class PiVarDeclarations : PiStatement {
         result += this.formatComments(this._declarationToken, indent, "trailing")
         result += " "
 
-        for i in 0..len(this._declarations) {
+        let declarations = []
+        for declaration in this._declarations {
+            const text = declaration.format(indent)
+            declarations.push(text)
+        }
+        const joined = declarations.join(", ")
+        const multiline = indent + #result + #joined > 80 || "\n" in joined
+        for i in 0..len(declarations) {
             if i > 0 {
-                result += ", "
+                result += multiline ? ",\n" + this.indent(indent + 2) : ", "
             }
-            result += this._declarations[i].format(indent)
+            result += declarations[i]
         }
 
         if this._semicolon != nil {

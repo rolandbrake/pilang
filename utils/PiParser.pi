@@ -135,7 +135,8 @@ class PiParser {
 
         let declarations = [first]
         while true {
-            declarations.push(this.Variable())
+            const declaration = this.Variable()
+            declarations.push(declaration)
             if !this.accept(TokenType.COMMA) {
                 break
             }
@@ -223,7 +224,8 @@ class PiParser {
             } else {
                 this.consume(TokenType.ASSIGN, "Expect '=' after class field name.")
                 const value = this.Expression()
-                members.push({kind: "field", name: memberName, params: nil, body: nil, value: value, semicolon: this.optionalSemicolon()})
+                const semicolon = this.optionalSemicolon()
+                members.push({kind: "field", name: memberName, params: nil, body: nil, value: value, semicolon: semicolon})
             }
         }
         const endToken = this.consume(TokenType.RBRACE, "Expect '}' after class body.")
@@ -293,7 +295,8 @@ class PiParser {
                 tail = {kind: "braced", bindings: braced.bindings, lastToken: braced.rbrace, alias: nil, selector: nil}
                 break
             }
-            pathParts.push(this.consume(TokenType.ID, "Expect identifier after '.'."))
+            const part = this.consume(TokenType.ID, "Expect identifier after '.'.")
+            pathParts.push(part)
         }
 
         if tail == nil && this.accept(TokenType.COLON) {
@@ -399,13 +402,16 @@ class PiParser {
     CommaAssignmentStatement() {
         let targets = [PiVariable(this.consume(TokenType.ID, "Expect identifier in destructuring assignment."))]
         while this.accept(TokenType.COMMA) {
-            targets.push(PiVariable(this.consume(TokenType.ID, "Expect identifier after ','.")))
+            const token = this.consume(TokenType.ID, "Expect identifier after ','.")
+            const target = PiVariable(token)
+            targets.push(target)
         }
 
         this.consume(TokenType.ASSIGN, "Expect '=' after destructuring targets.")
         let expressions = [this.AssignmentExpression()]
         while this.accept(TokenType.COMMA) {
-            expressions.push(this.AssignmentExpression())
+            const expression = this.AssignmentExpression()
+            expressions.push(expression)
         }
         return PiCommaAssignmentStatement(targets, expressions, this.optionalSemicolon())
     }
@@ -962,7 +968,8 @@ class PiParser {
             if this.check(TokenType.RBRACKET) {
                 break
             }
-            expressions.push(this.SliceItem())
+            const item = this.SliceItem()
+            expressions.push(item)
         }
         return len(expressions) == 1 ? expressions[0] : PiSequenceExpression(expressions)
     }
@@ -1060,17 +1067,21 @@ class PiParser {
             let elements = [this.Expression()]
             let commas = []
             while this.accept(TokenType.COMMA) {
-                commas.push(this.previous())
+                const comma = this.previous()
+                commas.push(comma)
                 if this.check(TokenType.RPAREN) {
                     break
                 }
                 if this.accept(TokenType.ELLIPSIS) {
                     const ellipsis = this.previous()
                     this.consume(TokenType.COMMA, "Expect ',' after '...' in tuple fill expansion.")
-                    elements.push(PiFillExpression(ellipsis, this.Expression()))
+                    const endpoint = this.Expression()
+                    const fill = PiFillExpression(ellipsis, endpoint)
+                    elements.push(fill)
                     continue
                 }
-                elements.push(this.Expression())
+                const element = this.Expression()
+                elements.push(element)
             }
             const rparen = this.consume(TokenType.RPAREN, "Expect ')' after expression or tuple literal.")
             if len(commas) > 0 {
@@ -1154,9 +1165,11 @@ class PiParser {
         }
         let conditions = []
         if this.accept(TokenType.COLON) {
-            conditions.push(this.ComprehensionPart())
+            const condition = this.ComprehensionPart()
+            conditions.push(condition)
             while this.accept(TokenType.COMMA) {
-                conditions.push(this.ComprehensionPart())
+                const nextCondition = this.ComprehensionPart()
+                conditions.push(nextCondition)
             }
         }
         const end = this.consume(TokenType.RBRACKET, "Expect ']' after comprehension.")
@@ -1294,22 +1307,27 @@ class PiParser {
             if this.check(TokenType.RBRACE) {
                 break
             }
-            elements.push(this.Expression())
+            const element = this.Expression()
+            elements.push(element)
             if !this.accept(TokenType.COMMA) {
                 break
             }
-            commas.push(this.previous())
+            const comma = this.previous()
+            commas.push(comma)
             if this.check(TokenType.RBRACE) {
                 break
             }
             if this.accept(TokenType.ELLIPSIS) {
                 const ellipsis = this.previous()
                 this.consume(TokenType.COMMA, "Expect ',' after '...' in set fill expansion.")
-                elements.push(PiFillExpression(ellipsis, this.Expression()))
+                const endpoint = this.Expression()
+                const fill = PiFillExpression(ellipsis, endpoint)
+                elements.push(fill)
                 if !this.accept(TokenType.COMMA) {
                     break
                 }
-                commas.push(this.previous())
+                const fillComma = this.previous()
+                commas.push(fillComma)
             }
             if this.isAtEnd() {
                 break

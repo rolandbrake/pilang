@@ -91,14 +91,23 @@ class PiImportStatement : PiStatement {
     }
 
     format(indent = 0) {
-        let result = this.indent(indent) + this.formatComments(this._importToken, indent, "leading") + "import "
+        let result = this.formatComments(this._importToken, indent, "leading")
+        if result == "" {
+            result += this.indent(indent)
+        } elif result[-1] == "\n" {
+            result += this.indent(indent)
+        }
+        result += "import "
         for i in 0..len(this._items) {
             if i > 0 {
                 result += ", "
             }
             result += this.item(this._items[i])
         }
-        return result + ";"
+        result += this.formatComments(this._semicolon, indent, "leading") + ";"
+        result += this.formatComments(this._items[-1].lastToken, indent, "trailing")
+        result += this.formatComments(this._semicolon, indent, "trailing")
+        return result
     }
 
     minify(context = nil) {

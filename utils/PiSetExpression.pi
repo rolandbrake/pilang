@@ -14,7 +14,8 @@ class PiSetExpression : PiExpression {
         let parts = []
 
         for expr in this._elements {
-            parts.push(expr.format(0).trim())
+            const text = expr.format(0).trim()
+            parts.push(text)
         }
 
         return (
@@ -34,7 +35,8 @@ class PiSetExpression : PiExpression {
         let parts = []
 
         for expr in this._elements {
-            parts.push(expr.minify(context))
+            const text = expr.minify(context)
+            parts.push(text)
         }
 
         return "{" + parts.join(",") + "}"

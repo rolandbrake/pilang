@@ -26,7 +26,9 @@ export default class PiVarDeclarations extends PiStatement {
     result += " ";
 
     const declStrings = this._declarations.map((decl) => decl.format(indent));
-    result += declStrings.join(", ");
+    const joined = declStrings.join(", ");
+    const multiline = indent + result.length + joined.length > 80 || joined.includes("\n");
+    result += declStrings.join(multiline ? ",\n" + this.indent(indent + 2) : ", ");
 
     if (this._semicolon) {
       result += this.formatComments(this._semicolon, indent, "leading");

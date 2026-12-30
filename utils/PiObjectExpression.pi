@@ -60,31 +60,60 @@ class PiObjectExpression : PiExpression {
         let parts = []
 
         for prop in this._properties {
-            parts.push(this.property(prop))
+            const part = this.property(prop)
+            parts.push(part)
         }
 
-        return (
-            this.indent(indent) +
-            this.formatComments(
-                this._startToken,
-                indent,
-                "leading"
-            ) +
-            "{ " +
-            parts.join(", ") +
-            " " +
-            this.formatComments(
-                this._endToken,
-                indent,
-                "leading"
-            ) +
-            "}" +
-            this.formatComments(
-                this._endToken,
-                indent,
-                "trailing"
-            )
-        )
+        const inline = "{ " + parts.join(", ") + " }"
+        let hasComments = false
+        for token in [this._startToken, this._endToken] {
+            if #token.leadingComments > 0 || #token.trailingComments > 0 { hasComments = true }
+        }
+        for prop in this._properties {
+            for token in [prop.keyToken, prop.colonToken, prop.commaToken] {
+                if token != nil {
+                    if #token.leadingComments > 0 || #token.trailingComments > 0 { hasComments = true }
+                }
+            }
+        }
+        let result = this.indent(indent) + this.formatComments(this._startToken, indent, "leading")
+        if !hasComments && !("\n" in inline) && indent + #inline <= 80 {
+            return result + inline + this.formatComments(this._endToken, indent, "trailing")
+        }
+
+        result += "{" + this.formatComments(this._startToken, indent, "trailing") + "\n"
+        const innerIndent = indent + 2
+        const padding = this.indent(innerIndent)
+        for i in 0..len(this._properties) {
+            const prop = this._properties[i]
+            if prop.keyToken != nil {
+                result += this.formatComments(prop.keyToken, innerIndent, "leading")
+            }
+            result += padding
+            if prop.spread != nil {
+                let value = prop.spread.format(innerIndent)
+                if value[0:#padding] == padding { value = value[#padding:] }
+                result += value
+            } else {
+                result += this.key(prop.keyToken)
+                result += this.formatComments(prop.keyToken, innerIndent, "trailing")
+                if prop.colonToken != nil {
+                    result += this.formatComments(prop.colonToken, innerIndent, "leading") + ":"
+                    result += this.formatComments(prop.colonToken, innerIndent, "trailing") + " "
+                }
+                let value = prop.value.format(innerIndent)
+                if value[0:#padding] == padding { value = value[#padding:] }
+                result += value
+            }
+            if prop.commaToken != nil {
+                result += this.formatComments(prop.commaToken, innerIndent, "leading") + ","
+                result += this.formatComments(prop.commaToken, innerIndent, "trailing")
+            } elif i < len(this._properties) - 1 {
+                result += ","
+            }
+            result += "\n"
+        }
+        return result + this.indent(indent) + this.formatComments(this._endToken, indent, "leading") + "}" + this.formatComments(this._endToken, indent, "trailing")
     }
 
     minify(context = nil) {

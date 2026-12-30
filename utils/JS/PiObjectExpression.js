@@ -10,164 +10,54 @@ export default class PiObjectExpression extends PiExpression {
   }
 
   format(indent = 0) {
-    // 1. Handle Empty Object
     if (this._properties.length === 0) {
-      let result = this.indent(indent);
-      result += this.formatComments(this._startToken, indent, "leading");
-      result += "{}";
-      result += this.formatComments(this._endToken, indent, "trailing");
-      return result;
+      return this.indent(indent) + this.formatComments(this._startToken, indent, "leading") +
+        "{}" + this.formatComments(this._endToken, indent, "trailing");
     }
 
-    const maxLineLength = 80;
+    const parts = this._properties.map(prop => prop.spread
+      ? prop.spread.format(0)
+      : prop.keyToken.value + (prop.colonToken ? ": " : "") + prop.value.format(0));
+    const inline = "{ " + parts.join(", ") + " }";
+    const tokens = [this._startToken, this._endToken, ...this._properties.flatMap(
+      prop => [prop.keyToken, prop.colonToken, prop.commaToken])];
+    const hasComments = tokens.some(token => token &&
+      (token.leadingComments.length > 0 || token.trailingComments.length > 0));
+    let result = this.indent(indent) + this.formatComments(this._startToken, indent, "leading");
+    if (!hasComments && !inline.includes("\n") && indent + inline.length <= 80) {
+      return result + inline + this.formatComments(this._endToken, indent, "trailing");
+    }
+
+    result += "{" + this.formatComments(this._startToken, indent, "trailing") + "\n";
     const innerIndent = indent + 2;
-    const innerIndentStr = this.indent(innerIndent);
-
-    // 2. Analyze Contents for complexity and length
-    let singleLineLength = 4; // Account for "{  }"
-    let hasComplexItems = false;
-    const formattedPropertyStrings = []; // Store formatted key: value strings for single-line check
-
-    this._properties.forEach((prop, index) => {
+    const padding = this.indent(innerIndent);
+    this._properties.forEach((prop, i) => {
+      if (prop.keyToken) result += this.formatComments(prop.keyToken, innerIndent, "leading");
+      result += padding;
+      let value;
       if (prop.spread) {
-        const spreadStr = prop.spread.format(0).trim();
-        formattedPropertyStrings.push(spreadStr);
-        singleLineLength += spreadStr.length + (index < this._properties.length - 1 ? 2 : 0);
-        return;
+        value = prop.spread.format(innerIndent);
+      } else {
+        result += prop.keyToken.value + this.formatComments(prop.keyToken, innerIndent, "trailing");
+        if (prop.colonToken) {
+          result += this.formatComments(prop.colonToken, innerIndent, "leading") + ":";
+          result += this.formatComments(prop.colonToken, innerIndent, "trailing") + " ";
+        }
+        value = prop.value.format(innerIndent);
       }
-      const valueStr = prop.value.format(0).trim(); // Format value without initial indent for length check
-      if (
-        valueStr.includes("\n") ||
-        valueStr.includes("{") ||
-        valueStr.includes("[")
-      ) {
-        hasComplexItems = true;
+      if (value.startsWith(padding)) value = value.slice(padding.length);
+      result += value;
+      if (prop.commaToken) {
+        result += this.formatComments(prop.commaToken, innerIndent, "leading") + ",";
+        result += this.formatComments(prop.commaToken, innerIndent, "trailing");
+      } else if (i < this._properties.length - 1) {
+        result += ",";
       }
-
-      let keyStr = prop.keyToken.value;
-      // Check if key needs quotes (not a simple identifier)
-      if (prop.keyToken.type !== TokenType.STR && !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(keyStr)) {
-        keyStr = `"${keyStr}"`;
-      }
-
-      let entryPart = keyStr;
-      if (prop.colonToken) {
-        // Not a method shorthand
-        entryPart += ": ";
-      }
-      entryPart += valueStr;
-      formattedPropertyStrings.push(entryPart);
-      singleLineLength +=
-        entryPart.length + (index < this._properties.length - 1 ? 2 : 0); // +2 for ", "
-    });
-
-    // 3. Decide Strategy
-    const useMultiLine = hasComplexItems || singleLineLength > maxLineLength;
-
-    // 4. Build Output String
-    let result = this.indent(indent);
-    result += this.formatComments(this._startToken, indent, "leading");
-    result += "{";
-    result += this.formatComments(this._startToken, indent, "trailing");
-
-    if (useMultiLine) {
       result += "\n";
-      this._properties.forEach((prop, index) => {
-        // Indent for the property line
-        result += innerIndentStr;
-
-        if (prop.spread) {
-          result += prop.spread.format(0);
-          if (index < this._properties.length - 1) result += ",";
-          result += "\n";
-          return;
-        }
-
-        // Key and its comments
-        result += this.formatComments(prop.keyToken, 0, "leading");
-        let keyStr = prop.keyToken.value;
-        if (prop.keyToken.type !== TokenType.STR && !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(keyStr)) {
-          keyStr = `"${keyStr}"`;
-        }
-        result += keyStr;
-        result += this.formatComments(prop.keyToken, 0, "trailing");
-
-        // Colon and its comments (if not a method shorthand)
-        if (prop.colonToken) {
-          result += this.formatComments(prop.colonToken, 0, "leading");
-          result += ":";
-          result += this.formatComments(prop.colonToken, 0, "trailing");
-          result += " "; // Space after colon
-        }
-
-        // Value
-        result += prop.value.format(innerIndent);
-
-        // Comma and its comments (if not the last property)
-        if (index < this._properties.length - 1) {
-          if (prop.commaToken) {
-            result += this.formatComments(prop.commaToken, 0, "leading");
-            result += ",";
-            result += this.formatComments(prop.commaToken, 0, "trailing");
-          } else {
-            result += ","; // Add comma even if token not present (e.g., for trailing comma)
-          }
-        }
-        result += "\n";
-      });
-      result += this.indent(indent); // Indent for closing brace
-    } else {
-      // Single-line format
-      result += " ";
-      this._properties.forEach((prop, index) => {
-        if (prop.spread) {
-          result += prop.spread.format(0);
-          if (index < this._properties.length - 1) result += ", ";
-          return;
-        }
-        // Key and its comments
-        result += this.formatComments(prop.keyToken, 0, "leading");
-        let keyStr = prop.keyToken.value;
-        if (prop.keyToken.type !== TokenType.STR && !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(keyStr)) {
-          keyStr = `"${keyStr}"`;
-        }
-        result += keyStr;
-        result += this.formatComments(prop.keyToken, 0, "trailing");
-
-        // Colon and its comments (if not a method shorthand)
-        if (prop.colonToken) {
-          result += this.formatComments(prop.colonToken, 0, "leading");
-          result += ":";
-          result += this.formatComments(prop.colonToken, 0, "trailing");
-          result += " "; // Space after colon
-        }
-
-        // Value
-        result += prop.value.format(0); // No extra indent for single line
-
-        // Comma and its comments (if not the last property)
-        if (index < this._properties.length - 1) {
-          if (prop.commaToken) {
-            result += this.formatComments(prop.commaToken, 0, "leading");
-            result += ",";
-            result += this.formatComments(prop.commaToken, 0, "trailing");
-          } else {
-            result += ","; // Add comma even if token not present
-          }
-          result += " "; // Space after comma
-        }
-      });
-      result += " ";
-    }
-
-    result += this.formatComments(this._endToken, indent, "leading");
-    result += "}";
-    result += this.formatComments(this._endToken, indent, "trailing");
-    // Trailing comments for '}' are handled by PiExpressionStatement
-
-    return result;
+    });
+    return result + this.indent(indent) + this.formatComments(this._endToken, indent, "leading") +
+      "}" + this.formatComments(this._endToken, indent, "trailing");
   }
-
   minify(context) {
     if (this._properties.length === 0) return "{}";
 

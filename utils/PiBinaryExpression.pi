@@ -34,7 +34,8 @@ class PiBinaryExpression : PiExpression {
             const first = stages[0].format(indent, comments, precedence)
             let rest = []
             for stage in stages[1:] {
-                rest.push(this.indent(indent + 2) + stage.format(0, comments, precedence))
+                const text = this.indent(indent + 2) + stage.format(0, comments, precedence)
+                rest.push(text)
             }
             const restText = rest.join(" =>\n")
             return restText != "" ? first + " =>\n" + restText : first
@@ -66,7 +67,9 @@ class PiBinaryExpression : PiExpression {
         } else {
             // Single line: the right side has no indent because it follows the operator.
             const left = this.left.format(indent, comments, precedence)
-            const right = this.right.format(0, comments, precedence)
+            let right = this.right.format(indent, comments, precedence)
+            const padding = this.indent(indent)
+            if #padding > 0 && right[0:#padding] == padding { right = right[#padding:] }
             result = left + op + right
         }
 
@@ -75,7 +78,12 @@ class PiBinaryExpression : PiExpression {
         }
 
         if precedence >= parentPrecedence && this.name != "[" && this.type != TokenType.DOT {
-            result = "(" + result + ")"
+            const indentation = this.indent(indent)
+            if #indentation > 0 && result[0:#indentation] == indentation {
+                result = indentation + "(" + result[#indentation:] + ")"
+            } else {
+                result = "(" + result + ")"
+            }
         }
 
         return result
@@ -88,7 +96,8 @@ class PiBinaryExpression : PiExpression {
             const stages = this.flattenPipeline()
             let parts = []
             for stage in stages {
-                parts.push(stage.minify(context, precedence))
+                const text = stage.minify(context, precedence)
+                parts.push(text)
             }
             const joined = parts.join("=>")
             return precedence >= parentPrecedence ? "(" + joined + ")" : joined

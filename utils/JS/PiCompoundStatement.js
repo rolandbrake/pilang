@@ -1,5 +1,6 @@
 import PiStatement from "./PiStatement.js";
 import PiExpressionStatement from "./PiExpressionStatement.js";
+import PiImportStatement from "./PiImportStatement.js";
 
 export default class PiCompoundStatement extends PiStatement {
   constructor(token, isProgram = false) {
@@ -38,18 +39,21 @@ export default class PiCompoundStatement extends PiStatement {
   format(indent = 0) {
     let result = "";
     let previousWasMultiline = false;
+    let previousWasImport = false;
     for (let i = 0; i < this._v.length; i++) {
       const stmt = this._v[i];
       const formatted = stmt.format(indent);
       const isMultiline = formatted.includes("\n");
+      const isImport = stmt instanceof PiImportStatement;
 
       if (i > 0) {
         result += "\n";
-        if (previousWasMultiline || isMultiline) result += "\n";
+        if ((previousWasImport && !isImport) || (!previousWasImport && (previousWasMultiline || isMultiline))) result += "\n";
       }
 
       result += formatted;
       previousWasMultiline = isMultiline;
+      previousWasImport = isImport;
     }
     if (this.isProgram) {
       result += "\n";

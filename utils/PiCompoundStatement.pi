@@ -1,4 +1,5 @@
 import PiStatement
+import PiImportStatement
 
 class PiCompoundStatement : PiStatement {
     constructor(token, isProgram = false) {
@@ -38,19 +39,22 @@ class PiCompoundStatement : PiStatement {
         let result = ""
         const count = len(this._v)
         let previousWasMultiline = false
+        let previousWasImport = false
         for i in 0..count {
             const formatted = this._v[i].format(indent)
             const isMultiline = "\n" in formatted
+            const isImport = this._v[i] is PiImportStatement
 
             if i > 0 {
                 result += "\n"
-                if previousWasMultiline || isMultiline {
+                if (previousWasImport && !isImport) || (!(previousWasImport && isImport) && !previousWasImport && (previousWasMultiline || isMultiline)) {
                     result += "\n"
                 }
             }
 
             result += formatted
             previousWasMultiline = isMultiline
+            previousWasImport = isImport
         }
         if this.isProgram {
             result += "\n"
