@@ -506,19 +506,9 @@ export default class PiParser {
   IfStatement() {
     let ifToken = this.previous();
 
-    const conditionStart = this.current;
-    let lparen = this.match(TokenType.LPAREN) ? this.previous() : null;
-    let cond = this.Expression();
-    let rparen = null;
-    if (lparen) {
-      rparen = this.consume(TokenType.RPAREN, "Expect ')' after condition.");
-      if (this.check(TokenType.AND) || this.check(TokenType.OR)) {
-        this.current = conditionStart;
-        lparen = null;
-        rparen = null;
-        cond = this.Expression();
-      }
-    }
+    const lparen = null;
+    const cond = this.Expression();
+    const rparen = null;
 
     let thenStmt;
     if (this.match(TokenType.LBRACE)) {

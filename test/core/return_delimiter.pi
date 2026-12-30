@@ -1,0 +1,5 @@
+fun bare(flag){if(flag)return;return 42;}
+fun valued(){return 7;}
+assert(bare(true) == nil, "bare return")
+assert(bare(false) == 42, "following statement")
+assert(valued() == 7, "value return")

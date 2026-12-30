@@ -125,19 +125,17 @@ export default class PiBinaryExpression extends PiExpression {
       op = this.name;
     }
 
-    if (
+    const wordOp = (
       this.type === TokenType.IN ||
       this.type === TokenType.IS ||
       this.name === "and" ||
       this.name === "or"
-    ) {
-      return left + " " + op + " " + right;
-    }
+    );
 
     // Prevent `<-` confusion and identifier-keyword merging.
     let needsSpace = op === "<" && right.startsWith("-");
 
-    let result = left + op + (needsSpace ? " " : "") + right;
+    let result = wordOp ? left + " " + op + " " + right : left + op + (needsSpace ? " " : "") + right;
 
     if (precedence >= parentPrecedence && this.name !== "[" && this.type !== TokenType.DOT) {
       result = "(" + result + ")";

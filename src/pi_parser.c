@@ -2704,7 +2704,7 @@ static void _return_stmt(Parser *parser)
     set_pos(parser, tok);
     bool emitted_return = FALSE;
 
-    if (_match(parser, TK_SEMICOLON) || _is_lineBreak(parser))
+    if (_check(parser, TK_SEMICOLON) || _is_lineBreak(parser))
     {
         _emit_nilReturn(parser->comp);
         emitted_return = TRUE;

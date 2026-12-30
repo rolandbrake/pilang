@@ -443,19 +443,9 @@ class PiParser {
 
     IfStatement() {
         const ifToken = this.previous()
-        const conditionStart = this.current
-        let lparen = this.accept(TokenType.LPAREN) ? this.previous() : nil
-        let cond = this.Expression()
-        let rparen = nil
-        if lparen != nil {
-            rparen = this.consume(TokenType.RPAREN, "Expect ')' after condition.")
-            if this.check(TokenType.AND) || this.check(TokenType.OR) {
-                this.current = conditionStart
-                lparen = nil
-                rparen = nil
-                cond = this.Expression()
-            }
-        }
+        const lparen = nil
+        const cond = this.Expression()
+        const rparen = nil
 
         const thenStmt = this.blockOrStatement()
 

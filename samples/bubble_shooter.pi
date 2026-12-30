@@ -1,0 +1,654 @@
+// Bubble Shooter for the PiLang SDL draw API.
+// Mouse or Left/Right: aim   Click or Space: shoot
+// Right click or S: swap     P: pause   R: restart
+
+import draw
+import audio
+import math
+import time.{clock}
+
+const R = 20
+const D = R * 2
+const COLS = 14
+const ROWS = 16
+const ROW_H = 35
+const TOP = 56
+const WIDTH = COLS * D + R
+const HEIGHT = 720
+const GUN_X = WIDTH / 2
+const GUN_Y = 660
+const DANGER = 14                 // a bubble reaching this row ends the game
+const SPEED = 900
+const BG = 0x1D2B6B
+const COLORS = [0xFF3D6E, 0x28CFFF, 0x3FE86B, 0xFFCB2E, 0xA868FF, 0xFF7A29]
+
+ctx = draw.canvas(WIDTH, HEIGHT, "PiLang Bubble Shooter")
+draw.cursor(ctx, false)
+
+// Short sound effects are generated once and reused during play.
+const SOUND_SHOOT = audio.tone(380, .08)
+const SOUND_LAND = audio.tone(240, .09)
+const SOUND_MATCH = audio.tone(520, .16)
+const SOUND_LEVEL = audio.tone(620, .25)
+const SOUND_GAME_OVER = audio.tone(150, .35)
+audio.volume(SOUND_SHOOT, .25)
+audio.volume(SOUND_LAND, .25)
+audio.volume(SOUND_MATCH, .25)
+audio.volume(SOUND_LEVEL, .25)
+audio.volume(SOUND_GAME_OVER, .25)
+
+grid = []
+effects = []
+trail = []
+parity = 0
+level = 1
+score = 0
+best = 0
+misses = 0
+current = 0
+upcoming = 0
+shot = nil
+shot_timer = 0
+row_timer = 0
+aim_x = 0
+aim_y = -1
+mouse_x = -1
+mouse_y = -1
+paused = false
+game_over = false
+banner = 0
+shake = 0
+was = {}
+last_frame = clock()
+
+// Difficulty settings
+fun color_count() {
+    return min(#COLORS, 4 + level)
+}
+
+fun start_rows() {
+    return min(10, 6 + level)
+}
+
+fun miss_limit() {
+    return max(2, 5 - level)
+}
+
+fun shot_limit() {
+    return max(4, 9 - level)       // seconds to aim
+}
+
+fun row_interval() {
+    return max(16, 32 - level * 4) // seconds between new rows
+}
+
+fun guide_dots() {
+    return max(3, 9 - level * 2)
+}
+
+// Blend two colors: k = 0 gives a, k = 1 gives b
+fun mix(a, b, k) {
+    k = max(0, min(1, k))
+    let red = (((a >> 16) & 255) * (1 - k) + ((b >> 16) & 255) * k) | 0
+    let green = (((a >> 8) & 255) * (1 - k) + ((b >> 8) & 255) * k) | 0
+    let blue = ((a & 255) * (1 - k) + (b & 255) * k) | 0
+    return (red << 16) | (green << 8) | blue
+}
+
+// Precomputed [rim, body, light, shine] shades for each color
+SHADES = [[mix(c, 0x000000, .45), c, mix(c, 0xFFFFFF, .28), mix(c, 0xFFFFFF, .62)] : c in COLORS : true]
+
+// Board geometry and bubble groups
+fun shifted(r) {
+    return (r + parity) % 2 == 1
+}
+
+fun cell_x(r, c) {
+    return R + c * D + (shifted(r) ? R : 0)
+}
+
+fun cell_y(r) {
+    return TOP + R + r * ROW_H
+}
+
+fun random_row(filled) {
+    let row = []
+    for c in 0..COLS {
+        row.append(filled ? rand(0, color_count() - 1) : -1)
+    }
+    return row
+}
+
+fun neighbors(r, c) {
+    let a = shifted(r) ? c : c - 1
+    let all = [
+        [r, c - 1], [r, c + 1],
+        [r - 1, a], [r - 1, a + 1],
+        [r + 1, a], [r + 1, a + 1]
+    ]
+    return [n : n in all : n[0] >= 0 && n[0] < ROWS && n[1] >= 0 && n[1] < COLS]
+}
+
+// Flood fill from the start cells. color -1 means "any bubble".
+fun connected(starts, color) {
+    let seen = {}
+    let found = []
+    let stack = []
+    for s in starts {
+        seen["" + (s[0] * COLS + s[1])] = true
+        stack.append(s)
+    }
+    while #stack > 0 {
+        let cell = stack.pop()
+        found.append(cell)
+        for n in neighbors(cell[0], cell[1]) {
+            let key = "" + (n[0] * COLS + n[1])
+            let value = grid[n[0]][n[1]]
+            if !(key in seen) && value >= 0 && (color < 0 || value == color) {
+                seen[key] = true
+                stack.append(n)
+            }
+        }
+    }
+    return found
+}
+
+// Colors still on the board, so the gun never offers a useless one
+fun pick_color() {
+    let present = []
+    for r in 0..ROWS {
+        for c in 0..COLS {
+            let v = grid[r][c]
+            if v >= 0 && !(v in present) present.append(v)
+        }
+    }
+    if #present == 0 return rand(0, color_count() - 1)
+    return present[rand(0, #present - 1)]
+}
+
+// Game setup and effects
+fun new_level() {
+    grid = []
+    parity = 0
+    for r in 0..ROWS {
+        let row = random_row(r < start_rows())
+        grid.append(row)
+    }
+    misses = 0
+    shot = nil
+    trail = []
+    shot_timer = shot_limit()
+    row_timer = row_interval()
+    current = pick_color()
+    upcoming = pick_color()
+}
+
+fun start_game() {
+    level = 1
+    score = 0
+    effects = []
+    game_over = false
+    paused = false
+    banner = 0
+    new_level()
+}
+
+fun popup(x, y, message, color) {
+    effects.append({kind: "text", x: x, y: y, message: message, color: color, age: 0, life: 1.1})
+}
+
+// A burst: flash, shockwave ring and flying sparks
+fun burst(list, x, y, color) {
+    list.append({kind: "flash", x: x, y: y, color: color, age: 0, life: .18})
+    list.append({kind: "ring", x: x, y: y, color: color, age: 0, life: .45})
+    let start = rand() * 6.28
+    for i in 0..10 {
+        let angle = start + i * math.PI / 5
+        let force = 90 + rand() * 230
+        list.append({
+            kind: "spark", x: x, y: y, color: color, age: 0, life: .4 + rand() * .45,
+            vx: math.cos(angle) * force, vy: math.sin(angle) * force
+        })
+    }
+}
+
+fun drop_effect(r, c, falling, delay) {
+    effects.append({
+        kind: falling ? "fall" : "pop", x: cell_x(r, c), y: cell_y(r),
+        color: grid[r][c], age: -delay, life: falling ? 4 : .01, bounced: false,
+        vx: falling ? rand() * 180 - 90 : 0, vy: falling ? -80 - rand() * 180 : 0
+    })
+    grid[r][c] = -1
+}
+
+fun check_danger() {
+    for r in DANGER..ROWS {
+        for c in 0..COLS {
+            if grid[r][c] >= 0 && !game_over {
+                game_over = true
+                audio.play(SOUND_GAME_OVER)
+            }
+        }
+    }
+}
+
+fun push_row() {
+    parity = 1 - parity
+    grid = [random_row(true), ...grid[0:ROWS - 1]]
+    shake = 7
+    check_danger()
+}
+
+// Shooting and matching
+fun landing_spot() {
+    // Find the closest empty cell that touches the ceiling or a bubble.
+    let spot = nil
+    let closest = INF
+    for r in 0..ROWS {
+        for c in 0..COLS {
+            if grid[r][c] >= 0 continue
+            let dx = cell_x(r, c) - shot.x
+            let dy = cell_y(r) - shot.y
+            let dist = dx * dx + dy * dy
+            if dist >= closest continue
+            let anchored = r == 0
+            for n in neighbors(r, c) {
+                if grid[n[0]][n[1]] >= 0 anchored = true
+            }
+            if anchored {
+                closest = dist
+                spot = [r, c]
+            }
+        }
+    }
+
+    return spot
+}
+
+fun remove_floating() {
+    let roots = []
+    for c in 0..COLS {
+        if grid[0][c] >= 0 roots.append([0, c])
+    }
+    let held = {}
+    for cell in connected(roots, -1) {
+        held["" + (cell[0] * COLS + cell[1])] = true
+    }
+    let fallen = 0
+    for r in 0..ROWS {
+        for c in 0..COLS {
+            if grid[r][c] >= 0 && !(("" + (r * COLS + c)) in held) {
+                drop_effect(r, c, true, .12 + rand() * .15)
+                fallen += 1
+            }
+        }
+    }
+    return fallen
+}
+
+fun land() {
+    let spot = landing_spot()
+    let color = shot.color
+    grid[spot[0]][spot[1]] = color
+    let hit_x = cell_x(spot[0], spot[1])
+    let hit_y = cell_y(spot[0])
+    let group = connected([spot], color)
+    shot = nil
+    trail = []
+
+    if #group >= 3 {
+        audio.play(SOUND_MATCH)
+        for cell in group {
+            let dx = cell_x(cell[0], cell[1]) - hit_x
+            let dy = cell_y(cell[0]) - hit_y
+            drop_effect(cell[0], cell[1], false, (dx * dx + dy * dy) ** .5 / 650)
+        }
+        score += #group * 10
+        popup(hit_x, hit_y, "+" + (#group * 10), SHADES[color][3])
+        shake = min(10, #group)
+
+        // Anything no longer hanging from the ceiling falls.
+        let fallen = remove_floating()
+        score += fallen * fallen * 10
+        if fallen > 0 popup(WIDTH / 2, 430, "AVALANCHE +" + (fallen * fallen * 10), 0xFFE66D)
+        elif #group >= 5 popup(WIDTH / 2, 430, "FANTASTIC!", 0x7CFFCB)
+    } else {
+        audio.play(SOUND_LAND)
+        effects.append({kind: "ring", x: hit_x, y: hit_y, color: color, age: 0, life: .3})
+        misses += 1
+        if misses >= miss_limit() {
+            misses = 0
+            push_row()
+        }
+    }
+
+    let left = 0
+    for row in grid {
+        for v in row {
+            if v >= 0 left += 1
+        }
+    }
+    if left == 0 {
+        audio.play(SOUND_LEVEL)
+        score += 500 * level
+        level += 1
+        banner = 2.5
+        new_level()
+    } else {
+        check_danger()
+    }
+    if score > best best = score
+}
+
+fun move_shot(dt) {
+    let steps = 4
+    for i in 0..steps {
+        shot.x += shot.vx * dt / steps
+        shot.y += shot.vy * dt / steps
+        if shot.x < R {
+            shot.x = R
+            shot.vx = abs(shot.vx)
+        }
+        if shot.x > WIDTH - R {
+            shot.x = WIDTH - R
+            shot.vx = -abs(shot.vx)
+        }
+        let hit = shot.y <= TOP + R
+        for r in 0..ROWS {
+            if abs(cell_y(r) - shot.y) >= D continue
+            for c in 0..COLS {
+                if grid[r][c] < 0 continue
+                let dx = cell_x(r, c) - shot.x
+                let dy = cell_y(r) - shot.y
+                if dx * dx + dy * dy < (D * .86) ** 2 hit = true
+            }
+        }
+        if hit {
+            land()
+            return nil
+        }
+    }
+    trail.append([shot.x, shot.y])
+    if #trail > 12 trail = trail[1:]
+}
+
+// Input and frame updates
+fun set_aim(x, y) {
+    y = min(y, -.2 * (abs(x) + 1))       // never aim flat or downward
+    let length = (x * x + y * y) ** .5
+    aim_x = x / length
+    aim_y = y / length
+}
+
+// True only on the frame an input goes down
+fun pressed(name, down) {
+    let before = name in was ? was[name] : false
+    was[name] = down
+    return down && !before
+}
+
+fun update_effects(dt) {
+    let alive = []
+    let born = []
+    for e in effects {
+        e.age += dt
+        if e.age < 0 {
+            alive.append(e)
+            continue
+        }
+        if e.kind == "pop" {
+            burst(born, e.x, e.y, e.color)
+            continue
+        }
+        if e.kind == "spark" {
+            e.x += e.vx * dt
+            e.y += e.vy * dt
+            e.vy += 420 * dt
+        }
+        if e.kind == "text" e.y -= 45 * dt
+        if e.kind == "fall" {
+            e.x += e.vx * dt
+            e.y += e.vy * dt
+            e.vy += 1300 * dt
+            if e.y > HEIGHT - R && e.vy > 0 {
+                if e.bounced {
+                    burst(born, e.x, HEIGHT - R, e.color)
+                    continue
+                }
+                e.bounced = true
+                e.y = HEIGHT - R
+                e.vy = -e.vy * .45
+            }
+        }
+        if e.age < e.life alive.append(e)
+    }
+    effects = [...alive, ...born]
+}
+
+fun update(canvas, dt) {
+    let mouse = draw.mouse(canvas)
+    let restart = pressed("r", draw.key(canvas, draw.KEY_R))
+    let pause = pressed("p", draw.key(canvas, draw.KEY_P))
+    let swap_key = pressed("s", draw.key(canvas, draw.KEY_S))
+    let swap_click = pressed("right", mouse.right)
+    let space = pressed("space", draw.key(canvas, draw.KEY_SPACE))
+    let click = pressed("left", mouse.left)
+
+    if restart start_game()
+    if pause paused = !paused
+    if paused return nil
+
+    update_effects(dt)
+    banner = max(0, banner - dt)
+    shake = max(0, shake - 30 * dt)
+    if game_over return nil
+
+    if mouse.x != mouse_x || mouse.y != mouse_y {
+        mouse_x = mouse.x
+        mouse_y = mouse.y
+        set_aim(mouse.x - GUN_X, mouse.y - GUN_Y)
+    }
+    let turn = 0
+    if draw.key(canvas, draw.KEY_LEFT) turn -= 1.4 * dt
+    if draw.key(canvas, draw.KEY_RIGHT) turn += 1.4 * dt
+    if turn != 0 set_aim(aim_x - aim_y * turn, aim_y + aim_x * turn)
+
+    row_timer -= dt
+    if shot != nil {
+        move_shot(dt)
+    } else {
+        if row_timer <= 0 {
+            row_timer = row_interval()
+            push_row()
+            if game_over return nil
+        }
+        if swap_key || swap_click {
+            let held = current
+            current = upcoming
+            upcoming = held
+        }
+        shot_timer -= dt
+        if click || space || shot_timer <= 0 {
+            audio.play(SOUND_SHOOT)
+            shot = {x: GUN_X, y: GUN_Y, vx: aim_x * SPEED, vy: aim_y * SPEED, color: current}
+            current = upcoming
+            upcoming = pick_color()
+            shot_timer = shot_limit()
+        }
+    }
+}
+
+// Drawing
+// Classic bubble: black outline, shaded edge, white highlight
+fun bubble(canvas, x, y, color, radius) {
+    let s = SHADES[color]
+    draw.circle(canvas, x, y, radius, 0x101018, true)
+    draw.circle(canvas, x, y, radius - 2, s[0], true)
+    draw.circle(canvas, x - 2, y - 2, radius - 4, s[1], true)
+    draw.circle(canvas, x - radius * .35, y - radius * .38, radius * .24, 0xFFFFFF, true)
+    draw.circle(canvas, x - radius * .5, y - radius * .08, radius * .1, 0xFFFFFF, true)
+}
+
+fun label(canvas, x, y, message, color, size) {
+    draw.text(canvas, x + 2, y + 2, message, {color: 0x05040C, size: size, bold: true, align: "center"})
+    draw.text(canvas, x, y, message, {color: color, size: size, bold: true, align: "center"})
+}
+
+fun brick_wall(canvas, top, rows) {
+    draw.rect(canvas, 0, top, WIDTH, rows * 14, 0x4A2414, true)
+    for row in 0..rows {
+        for i in 0..16 {
+            let x = i * 40 - (row % 2) * 20
+            let y = top + row * 14
+            draw.rect(canvas, x + 1, y + 1, 38, 12, 0xB5562F, true)
+            draw.rect(canvas, x + 1, y + 1, 38, 3, 0xD9784A, true)
+        }
+    }
+}
+
+fun draw_background(canvas) {
+    draw.clear(canvas, BG)
+    // Subtle checkered playfield
+    for row in 0..15 {
+        for i in 0..15 {
+            if (row + i) % 2 == 0 draw.rect(canvas, i * 40, TOP + row * 40, 40, 40, 0x213176, true)
+        }
+    }
+}
+
+fun draw_effects(canvas) {
+    for e in effects {
+        let c = COLORS[e.color >= 0 && e.kind != "text" ? e.color : 0]
+        if e.kind == "pop" {
+            // Waiting its turn: glow white
+            bubble(canvas, e.x, e.y, e.color, R - 1)
+            draw.circle(canvas, e.x, e.y, R + 2, 0xFFFFFF, false)
+        } elif e.kind == "fall" {
+            bubble(canvas, e.x, e.y, e.color, R - 1)
+        } elif e.age >= 0 {
+            let p = e.age / e.life
+            if e.kind == "flash" {
+                draw.circle(canvas, e.x, e.y, R * (1 - p * .6), mix(0xFFFFFF, c, p), true)
+            } elif e.kind == "ring" {
+                let grow = R + p * 34
+                draw.circle(canvas, e.x, e.y, grow, mix(0xFFFFFF, c, p * 2), false)
+                draw.circle(canvas, e.x, e.y, grow - 1, mix(c, BG, p), false)
+                draw.circle(canvas, e.x, e.y, grow * .6, mix(c, BG, p), false)
+            } elif e.kind == "spark" {
+                draw.line(canvas, e.x, e.y, e.x - e.vx * .05, e.y - e.vy * .05, mix(c, BG, p))
+                draw.circle(canvas, e.x, e.y, 3 * (1 - p) + 1, mix(0xFFFFFF, c, p * 1.5), true)
+            }
+        }
+    }
+    for e in effects {
+        if e.kind == "text" label(canvas, e.x, e.y, e.message, e.color, 24)
+    }
+}
+
+fun draw_gun(canvas) {
+    let side_x = -aim_y * 5
+    let side_y = aim_x * 5
+    let tip_x = GUN_X + aim_x * 62
+    let tip_y = GUN_Y + aim_y * 62
+
+    // Base
+    draw.circle(canvas, GUN_X, GUN_Y, R + 14, 0x101018, true)
+    draw.circle(canvas, GUN_X, GUN_Y, R + 11, 0xC9CED8, true)
+    draw.circle(canvas, GUN_X, GUN_Y, R + 5, 0x6B7280, true)
+
+    // Arrow pointer
+    draw.triangle(canvas, GUN_X + side_x, GUN_Y + side_y, GUN_X - side_x, GUN_Y - side_y, tip_x, tip_y, 0xE8ECF4, true)
+    draw.triangle(canvas, tip_x + side_x * 2.4, tip_y + side_y * 2.4, tip_x - side_x * 2.4, tip_y - side_y * 2.4, tip_x + aim_x * 18, tip_y + aim_y * 18, 0xFF4D4D, true)
+}
+
+fun render(canvas) {
+    let now = clock()
+    let dt = max(0, min(.033, now - last_frame))
+    last_frame = now
+    update(canvas, dt)
+    draw_background(canvas)
+
+    draw.push(canvas)
+    draw.translate(canvas, (rand() - .5) * shake, (rand() - .5) * shake)
+
+    // Dashed danger line
+    for i in 0..29 {
+        draw.rect(canvas, i * 20 + 4, cell_y(DANGER) - R, 12, 3, 0xFF4D4D, true)
+    }
+
+    for r in 0..ROWS {
+        for c in 0..COLS {
+            if grid[r][c] >= 0 bubble(canvas, cell_x(r, c), cell_y(r), grid[r][c], R - 1)
+        }
+    }
+
+    brick_wall(canvas, 630, 7)
+
+    // Short dotted aim guide with wall bounces
+    if shot == nil && !game_over {
+        let x = GUN_X + aim_x * 90
+        let y = GUN_Y + aim_y * 90
+        let dx = aim_x * 24
+        for i in 0..guide_dots() {
+            if x < R {
+                x = D - x
+                dx = abs(dx)
+            }
+            if x > WIDTH - R {
+                x = 2 * (WIDTH - R) - x
+                dx = -abs(dx)
+            }
+            draw.circle(canvas, x, y, 3, 0xFFFFFF, true)
+            x += dx
+            y += aim_y * 24
+        }
+    }
+
+    draw_gun(canvas)
+    if shot == nil bubble(canvas, GUN_X, GUN_Y, current, R - 1)
+
+    if shot != nil {
+        for i, t in trail {
+            draw.circle(canvas, t[0], t[1], 2 + i * .7, mix(BG, COLORS[shot.color], i / 14), true)
+        }
+        bubble(canvas, shot.x, shot.y, shot.color, R - 1)
+    }
+
+    draw_effects(canvas)
+    draw.pop(canvas)
+
+    // HUD
+    brick_wall(canvas, 0, 4)
+    label(canvas, 80, 28, "SCORE " + score, 0xFFFFFF, 18)
+    label(canvas, WIDTH / 2, 28, "LEVEL " + level, 0xFFD93D, 18)
+    label(canvas, WIDTH - 80, 28, "BEST " + best, 0xFFFFFF, 18)
+
+    bubble(canvas, GUN_X - 100, GUN_Y + 14, upcoming, 15)
+    label(canvas, GUN_X - 100, GUN_Y + 44, "NEXT", 0xFFFFFF, 13)
+
+    // Shot timer bar, red when nearly out
+    let ratio = max(0, shot_timer / shot_limit())
+    draw.rect(canvas, GUN_X - 52, GUN_Y + 42, 104, 10, 0x101018, true)
+    draw.rect(canvas, GUN_X - 50, GUN_Y + 44, 100 * ratio, 6, ratio < .35 ? 0xFF4D4D : 0x5CFF7E, true)
+
+    let seconds = (max(0, row_timer) + .99) | 0
+    label(canvas, GUN_X + 130, GUN_Y + 14, "NEW ROW " + seconds, seconds <= 5 ? 0xFF4D4D : 0xFFFFFF, 16)
+
+    // Misses left before a new row drops in
+    for i in 0..(miss_limit() - misses) {
+        bubble(canvas, WIDTH - 22 - i * 20, HEIGHT - 22, 0, 8)
+    }
+
+    if banner > 0 label(canvas, WIDTH / 2, 460, "LEVEL CLEARED!", 0x5CFF7E, 34)
+    if paused label(canvas, WIDTH / 2, 400, "PAUSED", 0xFFFFFF, 40)
+    if game_over {
+        draw.rect(canvas, 20, 320, WIDTH - 40, 160, 0xFF4D4D, true)
+        draw.rect(canvas, 24, 324, WIDTH - 48, 152, 0x080A12, true)
+        label(canvas, WIDTH / 2, 370, "GAME OVER", 0xFFFFFF, 48)
+        label(canvas, WIDTH / 2, 430, "Press R to play again", 0xFFFFFF, 24)
+    }
+}
+
+start_game()
+draw.animate(ctx, render)
+draw.run(ctx)

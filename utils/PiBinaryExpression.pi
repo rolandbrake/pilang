@@ -103,14 +103,11 @@ class PiBinaryExpression : PiExpression {
         }
         const op = this.name
 
-        if this.type == TokenType.IN || this.type == TokenType.IS || this.name == "and" || this.name == "or" {
-            return left + " " + op + " " + right
-        }
-
         // Keep "<" and a following "-" apart so they don't read as "<-".
         const needsSpace = op == "<" && _startsWith(right, "-")
 
-        let result = left + op + (needsSpace ? " " : "") + right
+        const wordOp = this.type == TokenType.IN || this.type == TokenType.IS || this.name == "and" || this.name == "or"
+        let result = wordOp ? left + " " + op + " " + right : left + op + (needsSpace ? " " : "") + right
 
         if precedence >= parentPrecedence && this.name != "[" && this.type != TokenType.DOT {
             result = "(" + result + ")"
