@@ -844,6 +844,85 @@ Value pi_sort(VM *vm, int argc, Value *argv)
     return result;
 }
 
+static void _col_root(VM *vm, Value value)
+{
+    if (vm->sp >= STACK_MAX)
+        vm_error(vm, "[collection] stack overflow.");
+    vm->stack[vm->sp++] = value;
+}
+
+static Value _col_iterator(VM *vm, Value value, const char *name)
+{
+    if (!IS_OBJ(value) || !is_iterable(AS_OBJ(value)))
+        vm_errorf(vm, "[%s] expects an iterable.", name);
+    return vm_newIterator(vm, value);
+}
+
+static Value _col_reduceIterable(VM *vm, int argc, Value *argv, int operation)
+{
+    const char *name = operation == 0 ? "sum" : operation == 1 ? "any" : "all";
+    if (argc != 1)
+        vm_errorf(vm, "[%s] expects one iterable.", name);
+    Value iterator = _col_iterator(vm, argv[0], name);
+    _col_root(vm, iterator);
+    double total = 0;
+    bool result = operation == 2;
+    Value item;
+    while (vm_iteratorNext(vm, AS_ITERATOR(iterator), NEW_NIL(), &item))
+    {
+        if (operation == 0)
+        {
+            if (!IS_NUM(item))
+                vm_error(vm, "[sum] iterable elements must be numbers.");
+            total += AS_NUM(item);
+        }
+        else if (as_bool(item) == (operation == 1))
+        {
+            result = operation == 1;
+            break;
+        }
+    }
+    vm->stack[--vm->sp] = NEW_NIL();
+    return operation == 0 ? NEW_NUM(total) : NEW_BOOL(result);
+}
+
+Value pi_sum(VM *vm, int argc, Value *argv) { return _col_reduceIterable(vm, argc, argv, 0); }
+Value pi_any(VM *vm, int argc, Value *argv) { return _col_reduceIterable(vm, argc, argv, 1); }
+Value pi_all(VM *vm, int argc, Value *argv) { return _col_reduceIterable(vm, argc, argv, 2); }
+
+Value pi_enumerate(VM *vm, int argc, Value *argv)
+{
+    if (argc != 1)
+        vm_error(vm, "[enumerate] expects one iterable.");
+    Value result = NEW_OBJ(add_obj(vm, new_list(list_create(sizeof(Value)))));
+    _col_root(vm, result);
+    Value iterator = _col_iterator(vm, argv[0], "enumerate");
+    _col_root(vm, iterator);
+    Value item;
+    int index = 0;
+    while (vm_iteratorNext(vm, AS_ITERATOR(iterator), NEW_NIL(), &item))
+    {
+        List *pair = list_create(sizeof(Value));
+        Value number = NEW_NUM(index++);
+        _list_add(pair, &number);
+        _list_add(pair, &item);
+        Value entry = NEW_OBJ(add_obj(vm, new_list(pair)));
+        _list_add(AS_CLIST(result), &entry);
+        AS_LIST(result)->is_numeric = FALSE;
+    }
+    vm->stack[--vm->sp] = NEW_NIL();
+    vm->stack[--vm->sp] = NEW_NIL();
+    return result;
+}
+
+Value pi_mapGet(VM *vm, int argc, Value *argv)
+{
+    if (argc < 2 || argc > 3 || !IS_MAP(argv[0]))
+        vm_error(vm, "[get] expects a key and optional default.");
+    return map_has(AS_MAP(argv[0]), argv[1]) ? map_get(AS_MAP(argv[0]), argv[1])
+                                             : argc == 3 ? argv[2] : NEW_NIL();
+}
+
 Value cl_unshift(VM *vm, int argc, Value *argv)
 {
     if (argc < 2)
@@ -1406,57 +1485,43 @@ Value cl_copy(VM *vm, int argc, Value *argv)
 Value cl_zip(VM *vm, int argc, Value *argv)
 {
     if (argc < 2)
-        vm_error(vm, "[zip] expects at least two arguments: iterables.");
+        vm_error(vm, "[zip] expects at least two iterables.");
 
-    Value *iterables = argv;
-    int num_iterables = argc;
+    int base = vm->sp;
+    Value result = NEW_OBJ(add_obj(vm, new_list(list_create(sizeof(Value)))));
+    _col_root(vm, result);
+    for (int i = 0; i < argc; i++)
+        _col_root(vm, _col_iterator(vm, argv[i], "zip"));
 
-    int min_length = INT_MAX;
-    for (int i = 0; i < num_iterables; i++)
+    for (;;)
     {
-        if (!IS_LIST(iterables[i]) && !IS_STRING(iterables[i]))
-            vm_error(vm, "[zip] all iterables must be lists, strings, or maps.");
-
-        int length = 0;
-        if (IS_LIST(iterables[i]))
-            length = PILIST_SIZE(iterables[i]);
-
-        else if (IS_STRING(iterables[i]))
-            length = PISTR_SIZE(iterables[i]);
-
-        if (min_length > length)
-            min_length = length;
-    }
-
-    List *zipped_items = list_create(sizeof(Value));
-    for (int i = 0; i < min_length; i++)
-    {
-        List *zipped_items_index = list_create(sizeof(Value));
-
-        for (int j = 0; j < num_iterables; j++)
+        Value row = NEW_OBJ(add_obj(vm, new_list(list_create(sizeof(Value)))));
+        _col_root(vm, row);
+        bool complete = TRUE;
+        for (int i = 0; i < argc; i++)
         {
-            Value value = NEW_NIL();
-
-            if (IS_LIST(iterables[j]))
+            Value item;
+            if (!vm_iteratorNext(vm, AS_ITERATOR(vm->stack[base + 1 + i]), NEW_NIL(), &item))
             {
-                Value *item = (Value *)_list_getAt(AS_CLIST(iterables[j]), i);
-                value = *item;
+                complete = FALSE;
+                break;
             }
-            else if (IS_STRING(iterables[j]))
-            {
-                PiString *str = AS_STRING(iterables[j]);
-                char ch[2] = {str->chars[i], '\0'};
-                value = NEW_OBJ(new_pistring(strdup(ch)));
-            }
-
-            _list_add(zipped_items_index, &value);
+            _list_add(AS_CLIST(row), &item);
+            if (!IS_NUM(item))
+                AS_LIST(row)->is_numeric = FALSE;
         }
-
-        Value list_val = NEW_OBJ(new_list(zipped_items_index));
-        _list_add(zipped_items, &list_val);
+        if (complete)
+        {
+            _list_add(AS_CLIST(result), &row);
+            AS_LIST(result)->is_numeric = FALSE;
+        }
+        vm->stack[--vm->sp] = NEW_NIL();
+        if (!complete)
+            break;
     }
-
-    return NEW_OBJ(new_list(zipped_items));
+    while (vm->sp > base)
+        vm->stack[--vm->sp] = NEW_NIL();
+    return result;
 }
 
 Value cl_join(VM *vm, int argc, Value *argv)

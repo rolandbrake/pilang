@@ -1,0 +1,54 @@
+import col
+import sys
+
+assert("banana".replace("an", "X") == "bXXa", "replace should replace every occurrence")
+assert("testing.pi".starts("test"), "starts should match a prefix")
+assert(!"testing.pi".starts("testing.pi!"), "starts should reject longer prefixes")
+assert("testing.pi".ends(".pi"), "ends should match a suffix")
+assert(!"testing.pi".ends(".py"), "ends should reject a different suffix")
+assert("abc".starts("") && "abc".ends(""), "empty prefixes and suffixes should match")
+
+let numbers = [1, 2, 3, 4]
+assert(numbers.filter(x -> x > 2) == [3, 4], "list.filter should use the global filter behavior")
+assert(numbers.find(x -> x > 2) == 2, "list.find should return the matching index")
+assert(numbers.find(x -> x > 9) == -1, "list.find should return -1 when missing")
+assert(numbers.reduce((a, b) -> a + b) == 10, "list.reduce should use the first element")
+assert(numbers.reduce((a, b) -> a + b, 10) == 20, "list.reduce should accept an initial value")
+
+assert(sum(1..5) == 10 && sum([]) == 0, "sum should accept iterables and empty inputs")
+assert(any([false, true]) && !any([]), "any should handle truth values and empty inputs")
+assert(all([true, 1]) && !all([true, false]) && all([]), "all should handle truth values and empty inputs")
+let any_items = iter([false, true, 7])
+assert(any(any_items) && next(any_items) == 7, "any should stop after a truthy value")
+let all_items = iter([true, false, 7])
+assert(!all(all_items) && next(all_items) == 7, "all should stop after a false value")
+assert(enumerate("ab") == [[0, "a"], [1, "b"]], "enumerate should return index and value pairs")
+assert(enumerate([]) == [], "enumerate should accept an empty iterable")
+assert(zip(1..4, "ab") == [[1, "a"], [2, "b"]], "zip should stop at the shortest iterable")
+assert(col.zip(iter([1, 2]), ("x", "y")) == [[1, "x"], [2, "y"]], "col.zip should accept iterators and tuples")
+assert(zip([], [1]) == [], "zip should accept empty iterables")
+assert(zip([nil], [1]) == [[nil, 1]], "zip should retain nil elements")
+let pair = enumerate(["x"])[0]
+assert(pair[0] == 0 && pair[1] == "x", "enumerate pairs should preserve mixed types")
+
+let config = {"timeout": 30, "empty": nil}
+assert(config.get("timeout", 5) == 30, "map.get should return present values")
+assert(config.get("missing", 5) == 5 && config.get("missing") == nil, "map.get should use the default for missing keys")
+assert(config.get("empty", 5) == nil, "map.get should preserve stored nil")
+let shadowed = {"get": 42}
+assert(shadowed.get == 42 && shadowed["get"] == 42, "map keys should take precedence over methods")
+
+class GcIterator {
+    constructor() { this.i = 0 }
+    iterator() { return this }
+    next() {
+        sys.gc()
+        if this.i >= 3 { return nil }
+        let value = this.i
+        this.i += 1
+        return value
+    }
+}
+assert(enumerate(GcIterator()) == [[0, 0], [1, 1], [2, 2]], "enumerate should keep intermediate values alive")
+assert(zip(GcIterator(), "abc") == [[0, "a"], [1, "b"], [2, "c"]], "zip should keep intermediate values alive")
+assert(sum(GcIterator()) == 3, "sum should keep the iterator alive")

@@ -35,6 +35,9 @@ static NativeMethod native_methods[] = {
     {OBJ_STRING, "reverse", cl_reverse},
     {OBJ_STRING, "split", st_split},
     {OBJ_STRING, "join", pi_stringJoin},
+    {OBJ_STRING, "replace", st_replace},
+    {OBJ_STRING, "starts", st_starts},
+    {OBJ_STRING, "ends", st_ends},
 
     {OBJ_LIST, "append", cl_append},
     {OBJ_LIST, "push", pi_push},
@@ -58,6 +61,9 @@ static NativeMethod native_methods[] = {
     {OBJ_LIST, "sort", cl_sort},
     {OBJ_LIST, "shuffle", cl_shuffle},
     {OBJ_LIST, "map", _pi_map},
+    {OBJ_LIST, "filter", pi_filter},
+    {OBJ_LIST, "find", pi_find},
+    {OBJ_LIST, "reduce", pi_reduce},
 
     {OBJ_TUPLE, "len", pi_len},
     {OBJ_TUPLE, "length", pi_len},
@@ -234,6 +240,8 @@ static NativeMethod native_methods[] = {
     {OBJ_CHART, "tick", pt_tick},
     {OBJ_CHART, "legend", pt_legend},
     {OBJ_CHART, "subplot", pt_subplot},
+
+    {OBJ_MAP, "get", pi_mapGet},
 };
 
 static int native_methodCount = sizeof(native_methods) / sizeof(NativeMethod);
@@ -253,34 +261,38 @@ NativeMethod *pi_nativeMethodFor(ObjectType type, const char *name)
         break;
     case OBJ_STRING:
         first = 2;
-        last = 21;
+        last = 24;
         break;
     case OBJ_LIST:
-        first = 21;
-        last = 43;
+        first = 24;
+        last = 49;
         break;
     case OBJ_TUPLE:
-        first = 43;
-        last = 53;
+        first = 49;
+        last = 59;
         break;
     case OBJ_SET:
-        first = 53;
-        last = 70;
+        first = 59;
+        last = 76;
         break;
     case OBJ_TENSOR:
-        first = 70;
-        last = 158;
+        first = 76;
+        last = 164;
         break;
     case OBJ_CONTEXT:
-        first = 158;
-        last = 181;
+        first = 164;
+        last = 187;
         break;
     case OBJ_CHART3D:
-        first = 181;
-        last = 193;
+        first = 187;
+        last = 199;
         break;
     case OBJ_CHART:
-        first = 193;
+        first = 199;
+        last = native_methodCount - 1;
+        break;
+    case OBJ_MAP:
+        first = native_methodCount - 1;
         break;
     default:
         return NULL;

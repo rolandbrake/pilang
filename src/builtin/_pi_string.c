@@ -168,6 +168,26 @@ Value st_replace(VM *vm, int argc, Value *argv)
     return final;
 }
 
+Value st_starts(VM *vm, int argc, Value *argv)
+{
+    if (argc != 2 || !IS_STRING(argv[0]) || !IS_STRING(argv[1]))
+        vm_error(vm, "[starts] expects a string prefix.");
+    PiString *str = AS_STRING(argv[0]);
+    PiString *prefix = AS_STRING(argv[1]);
+    return NEW_BOOL(prefix->length <= str->length &&
+                    memcmp(str->chars, prefix->chars, prefix->length) == 0);
+}
+
+Value st_ends(VM *vm, int argc, Value *argv)
+{
+    if (argc != 2 || !IS_STRING(argv[0]) || !IS_STRING(argv[1]))
+        vm_error(vm, "[ends] expects a string suffix.");
+    PiString *str = AS_STRING(argv[0]);
+    PiString *suffix = AS_STRING(argv[1]);
+    return NEW_BOOL(suffix->length <= str->length &&
+                    memcmp(str->chars + str->length - suffix->length, suffix->chars, suffix->length) == 0);
+}
+
 /**
  * Returns true if all alphabetic characters in the string are uppercase.
  * Non-alphabetic characters (digits, punctuation) are ignored.

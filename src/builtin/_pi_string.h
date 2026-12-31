@@ -10,6 +10,8 @@ Value pi_trim(VM *vm, int argc, Value *argv);
 Value pi_upper(VM *vm, int argc, Value *argv);
 Value pi_lower(VM *vm, int argc, Value *argv);
 Value st_replace(VM *vm, int argc, Value *argv);
+Value st_starts(VM *vm, int argc, Value *argv);
+Value st_ends(VM *vm, int argc, Value *argv);
 Value st_isUpper(VM *vm, int argc, Value *argv);
 Value st_isLower(VM *vm, int argc, Value *argv);
 Value st_isDigit(VM *vm, int argc, Value *argv);

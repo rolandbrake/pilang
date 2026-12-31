@@ -93,6 +93,76 @@ let unique = set([1, 1, 2, 3])
 println(unique)
 ```
 
+## Iterable Utilities
+
+These functions accept one or more iterable values, such as lists, tuples,
+strings, ranges, sets, maps, and iterators. A map yields its keys. Iterators
+are consumed as values are read, so reuse an iterator only if you intend to
+continue from its current position. Collection inputs themselves are not
+modified.
+
+### `sum(iterable)`
+
+Adds the iterable's numeric values and returns a number. An empty iterable
+returns `0`. A non-iterable input or a nonnumeric element is a runtime error.
+
+```swift
+println(sum([4, 2, 3])) // 9
+println(sum(1..4))       // 6
+println(sum([]))         // 0
+```
+
+### `any(iterable)` and `all(iterable)`
+
+`any` returns `true` if at least one element is truthy; `all` returns `true`
+if every element is truthy. For an empty iterable, `any` returns `false` and
+`all` returns `true`. Values follow Pilang's normal truth rules: for example,
+`false`, `nil`, `0`, and an empty string are falsey.
+
+Both functions stop reading as soon as the answer is known. With an iterator,
+the remaining elements can still be read:
+
+```swift
+let values = iter([0, 2, 3])
+println(any(values))  // true
+println(next(values)) // 3
+println(all([1, 2]))  // true
+println(all([]))      // true
+```
+
+### `enumerate(iterable)`
+
+Returns a new list of two-element lists, `[index, value]`. Indexes start at
+zero and increase in iteration order. It eagerly reads the input and returns
+`[]` for an empty iterable.
+
+```swift
+let pairs = enumerate("abc")
+println(pairs)       // [[0, "a"], [1, "b"], [2, "c"]]
+println(pairs[1][0]) // 1
+println(pairs[1][1]) // b
+```
+
+For a direct loop over a collection, Pilang also supports `for index, value in
+collection`. When looping over the list returned by `enumerate`, each element
+is itself a pair; access it using `pair[0]` and `pair[1]`.
+
+### `zip(first, second, ...)`
+
+Accepts at least two iterables and eagerly returns a new list of rows. Each
+row is a list containing one value from each input in argument order. Reading
+stops when the first input is exhausted, so the result has the length of the
+shortest input. Empty inputs produce `[]`. `nil` values are retained.
+
+```swift
+println(zip([1, 2, 3], "ab")) // [[1, "a"], [2, "b"]]
+println(zip([nil], [7]))      // [[nil, 7]]
+```
+
+Inputs are advanced from left to right. If a later iterator ends, earlier
+iterators may already have advanced one extra item while forming the final,
+discarded row. `col.zip` has the same behavior.
+
 ## Set Functions
 
 - `union(a, b)`: returns values from either set
@@ -122,7 +192,7 @@ The `col` module exports additional collection helpers:
 - `col.reverse(collection)`: returns a reversed copy of a list or string
 - `col.shuffle(list)`: shuffles a list in place and returns it
 - `col.copy(collection)`: copies a list, string, or set
-- `col.zip(a, b, ...)`: returns a list of grouped items from lists or strings
+- `col.zip(a, b, ...)`: returns a list of grouped items from iterables
 - `col.join(collection, separator = "")`: joins a list or tuple into a string
 - `col.is_iterable(value)`: returns whether a value is iterable
 - `col.add(set, value, ...)`: adds values or iterable contents to a set and returns it

@@ -18,12 +18,16 @@ println(doubled) // [2, 4, 6]
 ## `filter`
 
 `filter(list, predicate)` keeps items for which `predicate(item)` is truthy.
+It returns a new list in the original order, without changing the input. The
+same operation is available as `list.filter(predicate)`.
 
 ```swift
 let values = [1, 2, 3, 4]
 let evens = filter(values, n -> n % 2 == 0)
 
 println(evens) // [2, 4]
+println(values.filter(n -> n > 2)) // [3, 4]
+println(values)                    // [1, 2, 3, 4]
 ```
 
 ## `reduce`
@@ -31,12 +35,18 @@ println(evens) // [2, 4]
 `reduce(list, function, initial = first_item)` combines values into one result.
 When no initial value is supplied, the first list item is used as the initial
 accumulator.
+The equivalent method is `list.reduce(function, initial)`, with the initial
+value optional. The function receives `(accumulator, item)`. If the input is
+empty, an initial value is required and is returned unchanged; otherwise a
+runtime error is raised.
 
 ```swift
 let values = [1, 2, 3, 4]
 
 let total = reduce(values, (acc, n) -> acc + n, 0)
 println(total) // 10
+println(values.reduce((acc, n) -> acc + n)) // 10
+println([].reduce((acc, n) -> acc + n, 5)) // 5
 ```
 
 ## `find`
@@ -44,12 +54,17 @@ println(total) // 10
 `find(collection, predicate)` returns the index of the first item that satisfies
 the predicate. It works with lists and strings and returns `-1` when no item
 matches.
+Lists also support `list.find(predicate)`. The predicate receives each value
+in order; evaluation stops at the first truthy result. The return value is the
+index, not the matching item.
 
 ```swift
 let names = ["Ada", "Grace", "Linus"]
 let match = find(names, name -> len(name) > 4)
 
 println(match) // 1
+println(names.find(name -> name == "Ada")) // 0
+println(names.find(name -> name == "Bob")) // -1
 ```
 
 ## `func` Module Helpers

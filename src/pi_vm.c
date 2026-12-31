@@ -4321,7 +4321,13 @@ OP_GET_MEMBER:
         case OBJ_MAP:
         {
             PiMap *map = AS_MAP(container);
-            vm->stack[vm->sp - 1] = map_get(map, index);
+            if (!bracket_access && IS_STRING(index) && !map_has(map, index))
+            {
+                NativeMethod *method = pi_nativeMethodFor(OBJ_MAP, AS_CSTRING(index));
+                vm->stack[vm->sp - 1] = method ? _bind_nativeMethod(AS_OBJ(container), method) : NEW_NIL();
+            }
+            else
+                vm->stack[vm->sp - 1] = map_get(map, index);
             break;
         }
         case OBJ_MODULE:

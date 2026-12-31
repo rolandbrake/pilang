@@ -78,6 +78,11 @@ BuiltinFunc builtin_functions[] = {
     {"range", pi_range},
     {"copy", pi_copy},
     {"sort", pi_sort},
+    {"sum", pi_sum},
+    {"any", pi_any},
+    {"all", pi_all},
+    {"enumerate", pi_enumerate},
+    {"zip", cl_zip},
     {"join", pi_join},
 
     // set operations
