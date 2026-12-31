@@ -3936,7 +3936,7 @@ static void _primary(Parser *parser)
             else if (token.type == TK_NAN)
                 emit_16u(parser->comp, OP_LOAD_CONST, "NAN", 0);
             else
-                emit_16u(parser->comp, OP_LOAD_CONST, "INF", 0);
+                emit_16u(parser->comp, OP_LOAD_CONST, "INF", 1);
             free(name);
         }
         else

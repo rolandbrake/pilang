@@ -37,6 +37,8 @@ assert(config.get("missing", 5) == 5 && config.get("missing") == nil, "map.get s
 assert(config.get("empty", 5) == nil, "map.get should preserve stored nil")
 let shadowed = {"get": 42}
 assert(shadowed.get == 42 && shadowed["get"] == 42, "map keys should take precedence over methods")
+let nil_shadow = {"get": nil}
+assert(nil_shadow.get == nil && "get" in nil_shadow, "a nil-valued key should also shadow the method")
 
 class GcIterator {
     constructor() { this.i = 0 }

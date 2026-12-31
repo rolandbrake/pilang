@@ -57,6 +57,8 @@ matches.
 Lists also support `list.find(predicate)`. The predicate receives each value
 in order; evaluation stops at the first truthy result. The return value is the
 index, not the matching item.
+The separate `types.List` wrapper has a different historical API: its `find`
+returns the matching item or `nil`, and `findIndex` returns the index or `-1`.
 
 ```swift
 let names = ["Ada", "Grace", "Linus"]

@@ -542,7 +542,8 @@ PI_STRICT_FP bool equals(Value l, Value r)
     case VAL_NUM:
         return !_number_isNaN(l.data.number) &&
                !_number_isNaN(r.data.number) &&
-               fabs(l.data.number - r.data.number) < 1e-9;
+               (l.data.number == r.data.number ||
+                fabs(l.data.number - r.data.number) < 1e-9);
     case VAL_BOOL:
         return l.data.boolean == r.data.boolean;
     case VAL_NIL:

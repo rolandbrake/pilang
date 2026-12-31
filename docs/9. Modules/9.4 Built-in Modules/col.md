@@ -19,7 +19,10 @@ println(col.peek("abc"))     // c
 
 ## `col.sort(collection)`
 
-Sorts a numeric or string list in place and returns `nil`.
+Sorts a list of numbers or a list of strings in ascending order in place and
+returns `nil`. Empty lists are accepted. A single unsupported value or a mix
+of different types is an error. This function takes no comparator; use the
+global `sort(iterable)` for a sorted copy.
 
 ```swift
 let values = [3, 1, 2]

@@ -306,7 +306,19 @@ class List {
     // param: fn - A comparison function that takes two arguments (a, b) and returns a negative number if a < b, zero if equal, positive if a > b. If omitted, the default order is used.
     // return:s The list instance (for chaining).
     sort(fn) {
-        sort(this._items, fn)
+        if fn == nil {
+            sort(this._items)
+        } else {
+            for i in range(1, #this._items) {
+                let item = this._items[i]
+                let j = i
+                while j > 0 && fn(this._items[j - 1], item) > 0 {
+                    this._items[j] = this._items[j - 1]
+                    j -= 1
+                }
+                this._items[j] = item
+            }
+        }
         return this
     }
 
@@ -315,11 +327,9 @@ class List {
     // return:s A new List containing the sorted elements.
     sorted(fn) {
 
-        let result = copy(this._items)
-
-        sort(result, fn)
-
-        return List(result)
+        let result = List(copy(this._items))
+        result.sort(fn)
+        return result
     }
 
     // Applies a _transformation function to each element and returns a new List with the results.
@@ -497,7 +507,7 @@ class List {
 
         for i in range(#this._items) {
 
-            result += as_string(this._items[i])
+            result += str(this._items[i])
 
             if i < #this._items - 1
                 result += separator
@@ -698,7 +708,7 @@ class Tuple {
         let result = "("
 
         for item in this._items
-            result += as_string(item) + ", "
+            result += str(item) + ", "
 
         if #this._items > 0
             result = result[:-2]
@@ -716,9 +726,9 @@ class Tuple {
 class String {
 
     // Creates a new String wrapper.
-    // param: value - A primitive string or any value that can be converted to string via `as_string()`.
+    // param: value - A primitive string or any value that can be converted to string via `str()`.
     constructor(value) {
-        this._value = as_string(value)
+        this._value = str(value)
     }
 
     // Returns the length of the string.
@@ -795,17 +805,14 @@ class String {
     // param: prefix - The prefix to test.
     // return:s `true` if it starts with `prefix`, otherwise `false`.
     startsWith(prefix) {
-        return this._value[:#prefix] == prefix
+        return this._value.starts(prefix)
     }
 
     // Checks if the string ends with a given suffix.
     // param: suffix - The suffix to test.
     // return:s `true` if it ends with `suffix`, otherwise `false`.
     endsWith(suffix) {
-        if #suffix == 0
-            return true
-
-        return this._value[#this._value - #suffix:] == suffix
+        return this._value.ends(suffix)
     }
 
     // Extracts a substring from `start` (inclusive) to `end` (exclusive).
@@ -848,10 +855,10 @@ class String {
         return #this._value == 0
     }
 
-    // Converts the string to a number. If conversion fails, the behavior depends on the built‑in `number()`.
+    // Converts the string to a number using the built-in `num()`.
     // return:s The numeric value, or possibly `nil` or a default.
     toNumber() {
-        return as_num(this._value)
+        return num(this._value)
     }
 
     // Creates an Iterator that yields each character of the string one by one.
@@ -945,7 +952,7 @@ class Number {
     // Returns the primitive number as a string.
     // return:s String representation.
     format() {
-        return as_string(this._value)
+        return str(this._value)
     }
 }
 
@@ -1092,7 +1099,7 @@ class Map {
         let result = "{"
 
         for entry in this.entries()._items
-            result += as_string(entry[0]) + ": " + as_string(entry[1]) + ", "
+            result += str(entry[0]) + ": " + str(entry[1]) + ", "
 
         if this.length() > 0
             result = result[:-2]
@@ -1229,7 +1236,7 @@ class Set {
     // Returns a string representation, e.g., "Set([1, 2, 3])".
     // return:s Formatted string.
     format() {
-        return "Set(" + as_string(this._items) + ")"
+        return "Set(" + str(this._items) + ")"
     }
 }
 
@@ -1274,9 +1281,9 @@ class Range {
     format() {
 
         return "Range(" +
-            as_string(this._start) + ", " +
-            as_string(this._end) + ", " +
-            as_string(this._step) + ")"
+            str(this._start) + ", " +
+            str(this._end) + ", " +
+            str(this._step) + ")"
     }
 }
 
@@ -1337,7 +1344,7 @@ class Stack {
     // Returns a string representation, e.g., "Stack([1, 2, 3])".
     // return:s Formatted string.
     format() {
-        return "Stack(" + as_string(this._items) + ")"
+        return "Stack(" + str(this._items) + ")"
     }
 }
 
@@ -1400,6 +1407,6 @@ class Queue {
     // Returns a string representation, e.g., "Queue([1, 2, 3])".
     // return:s Formatted string.
     format() {
-        return "Queue(" + as_string(this._items) + ")"
+        return "Queue(" + str(this._items) + ")"
     }
 }

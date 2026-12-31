@@ -53,6 +53,8 @@ println(count(letters, "a"))    // 2
 `sort(iterable)` returns a new list in ascending order. The input is not
 modified. Elements must be all numbers or all strings; empty iterables are
 also accepted. Iterators are consumed as their values are collected.
+For numeric inputs, infinities follow their usual order and `NAN` values are
+placed after all other numbers.
 
 ```swift
 let values = [3, 1, 2]
@@ -61,7 +63,25 @@ println(values)              // [3, 1, 2]
 println(sort(set("banana"))) // ["a", "b", "n"]
 ```
 
-Use `col.sort(list)` to sort a list in place instead.
+Use `col.sort(list)` or `list.sort()` to sort a list in place; both return
+`nil`. These native functions do not accept a comparison function. The
+separate `types.List` wrapper supports an optional comparator on its `sort`
+and `sorted` methods.
+
+```swift
+import types
+let wrapped = types.List([3, 1, 2])
+let descending = wrapped.sorted((a, b) -> b - a)
+// descending._items is [3, 2, 1]; wrapped is unchanged
+wrapped.sort((a, b) -> b - a) // sorts wrapped in place and returns it
+```
+
+The wrapper comparator receives two items and returns a negative number when
+the first belongs before the second, zero when they compare equal, and a
+positive number when it belongs after. Omitting it uses the native ascending
+order. The wrapper's `sorted` returns a new wrapper; its `sort` returns the
+original wrapper for chaining. The comparator is supported by the wrapper,
+not by native `sort` or `col.sort`.
 
 ## Combining and Repeating
 

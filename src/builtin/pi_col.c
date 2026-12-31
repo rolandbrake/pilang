@@ -1,6 +1,7 @@
 #include <stdlib.h>
 #include <time.h>
 #include <limits.h>
+#include <math.h>
 #include <string.h>
 
 #include "pi_col.h"
@@ -15,8 +16,11 @@ static int _compare(const void *a, const void *b)
 
     if (IS_NUM(*va) && IS_NUM(*vb))
     {
-        double diff = AS_NUM(*va) - AS_NUM(*vb);
-        return (diff < 0) ? -1 : (diff > 0);
+        double left = AS_NUM(*va);
+        double right = AS_NUM(*vb);
+        if (isnan(left) || isnan(right))
+            return isnan(left) ? (isnan(right) ? 0 : 1) : -1;
+        return (left > right) - (left < right);
     }
 
     else if (IS_STRING(*va) && IS_STRING(*vb))
@@ -804,7 +808,7 @@ Value cl_peek(VM *vm, int argc, Value *argv)
 
 Value cl_sort(VM *vm, int argc, Value *argv)
 {
-    if (argc == 0)
+    if (argc != 1)
         vm_error(vm, "[sort] expects one argument.");
 
     Value arg = argv[0];
@@ -814,7 +818,7 @@ Value cl_sort(VM *vm, int argc, Value *argv)
 
     List *list = AS_CLIST(arg);
 
-    if (list->size <= 1)
+    if (list->size == 0)
         return NEW_NIL();
 
     Value first = (*(Value *)_list_getAt(list, 0));
@@ -825,7 +829,7 @@ Value cl_sort(VM *vm, int argc, Value *argv)
     for (int i = 1; i < list->size; i++)
     {
         Value item = (*(Value *)_list_getAt(list, i));
-        if (item.type != first.type)
+        if ((IS_NUM(first) && !IS_NUM(item)) || (IS_STRING(first) && !IS_STRING(item)))
             vm_error(vm, "[sort] List elements must all be of the same type.");
     }
 
