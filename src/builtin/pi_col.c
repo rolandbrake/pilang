@@ -834,6 +834,16 @@ Value cl_sort(VM *vm, int argc, Value *argv)
     return NEW_NIL();
 }
 
+Value pi_sort(VM *vm, int argc, Value *argv)
+{
+    if (argc != 1)
+        vm_error(vm, "[sort] expects one iterable.");
+
+    Value result = pi_list(vm, 1, argv);
+    cl_sort(vm, 1, &result);
+    return result;
+}
+
 Value cl_unshift(VM *vm, int argc, Value *argv)
 {
     if (argc < 2)
@@ -1519,6 +1529,15 @@ Value cl_join(VM *vm, int argc, Value *argv)
 Value pi_join(VM *vm, int argc, Value *argv)
 {
     return cl_join(vm, argc, argv);
+}
+
+Value pi_stringJoin(VM *vm, int argc, Value *argv)
+{
+    if (argc != 2)
+        vm_error(vm, "[join] expects one iterable.");
+
+    Value args[2] = {pi_list(vm, 1, &argv[1]), argv[0]};
+    return cl_join(vm, 2, args);
 }
 
 Value cl_isIterable(VM *vm, int argc, Value *argv)

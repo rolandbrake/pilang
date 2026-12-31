@@ -77,6 +77,7 @@ BuiltinFunc builtin_functions[] = {
     {"repeat", cl_repeat},
     {"range", pi_range},
     {"copy", pi_copy},
+    {"sort", pi_sort},
     {"join", pi_join},
 
     // set operations

@@ -34,6 +34,7 @@ static NativeMethod native_methods[] = {
     {OBJ_STRING, "copy", cl_copy},
     {OBJ_STRING, "reverse", cl_reverse},
     {OBJ_STRING, "split", st_split},
+    {OBJ_STRING, "join", pi_stringJoin},
 
     {OBJ_LIST, "append", cl_append},
     {OBJ_LIST, "push", pi_push},
@@ -252,34 +253,34 @@ NativeMethod *pi_nativeMethodFor(ObjectType type, const char *name)
         break;
     case OBJ_STRING:
         first = 2;
-        last = 20;
+        last = 21;
         break;
     case OBJ_LIST:
-        first = 20;
-        last = 42;
+        first = 21;
+        last = 43;
         break;
     case OBJ_TUPLE:
-        first = 42;
-        last = 52;
+        first = 43;
+        last = 53;
         break;
     case OBJ_SET:
-        first = 52;
-        last = 69;
+        first = 53;
+        last = 70;
         break;
     case OBJ_TENSOR:
-        first = 69;
-        last = 157;
+        first = 70;
+        last = 158;
         break;
     case OBJ_CONTEXT:
-        first = 157;
-        last = 180;
+        first = 158;
+        last = 181;
         break;
     case OBJ_CHART3D:
-        first = 180;
-        last = 192;
+        first = 181;
+        last = 193;
         break;
     case OBJ_CHART:
-        first = 192;
+        first = 193;
         break;
     default:
         return NULL;

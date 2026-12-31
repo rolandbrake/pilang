@@ -48,6 +48,21 @@ println(contains(letters, "b")) // true
 println(count(letters, "a"))    // 2
 ```
 
+## Sorting
+
+`sort(iterable)` returns a new list in ascending order. The input is not
+modified. Elements must be all numbers or all strings; empty iterables are
+also accepted. Iterators are consumed as their values are collected.
+
+```swift
+let values = [3, 1, 2]
+println(sort(values))        // [1, 2, 3]
+println(values)              // [3, 1, 2]
+println(sort(set("banana"))) // ["a", "b", "n"]
+```
+
+Use `col.sort(list)` to sort a list in place instead.
+
 ## Combining and Repeating
 
 - `concat(a, b)`: combines compatible collections
@@ -59,7 +74,11 @@ println(count(letters, "a"))    // 2
 println(concat([1, 2], [3])) // [1, 2, 3]
 println(repeat("ha", 3))    // hahaha
 println(join(["pi", "lang"], "-")) // pi-lang
+println(" ".join(sort(set("banana")))) // a b n
 ```
+
+The string method `separator.join(iterable)` converts each element to a string
+and places the separator between elements. An empty iterable produces `""`.
 
 ## Constructors
 

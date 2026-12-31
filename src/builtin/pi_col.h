@@ -68,6 +68,8 @@ Value pi_join(VM *vm, int argc, Value *argv);
 
 // Sorts the elements of a list in ascending order.
 Value cl_sort(VM *vm, int argc, Value *argv);
+Value pi_sort(VM *vm, int argc, Value *argv);
+Value pi_stringJoin(VM *vm, int argc, Value *argv);
 
 // Prepends one or more values to the beginning of a list or string.
 Value cl_unshift(VM *vm, int argc, Value *argv);
