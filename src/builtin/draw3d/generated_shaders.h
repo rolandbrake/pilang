@@ -4,5 +4,7 @@
 
 static const char *const DRAW3D_DEFAULT_VERTEX_SOURCE = "#version 330 core\n\nlayout(location = 0) in vec3 position;\nlayout(location = 1) in vec3 color;\n\nuniform mat4 mvp;\n\nout vec3 vertex_color;\n\nvoid main() {\n    gl_Position = mvp * vec4(position, 1.0);\n    vertex_color = color;\n}\n";
 static const char *const DRAW3D_DEFAULT_FRAGMENT_SOURCE = "#version 330 core\n\nin vec3 vertex_color;\n\nout vec4 color;\n\nvoid main() {\n    color = vec4(vertex_color, 1.0);\n}\n";
+static const char *const DRAW3D_MESH_VERTEX_SOURCE = "#version 330 core\n\nlayout(location = 0) in vec3 p;\nlayout(location = 1) in vec3 c;\nlayout(location = 2) in vec3 n;\nlayout(location = 3) in vec2 t;\n\nuniform mat4 mvp, model;\nout vec3 color, normal;\nout vec2 uv;\n\nvoid main() {\n    gl_Position = mvp * vec4(p, 1);\n    color = c;\n    uv = t;\n    normal = mat3(model) * n;\n}\n";
+static const char *const DRAW3D_MESH_FRAGMENT_SOURCE = "#version 330 core\n\nin vec3 color, normal;\nin vec2 uv;\nout vec4 result;\n\nuniform bool lit, textured;\nuniform sampler2D image;\nuniform vec3 light_dir;\nuniform float ambient;\n\nvoid main() {\n    result = vec4(color, 1);\n    if (textured) result *= texture(image, vec2(uv.x, 1.0 - uv.y));\n    if (lit) result.rgb *= ambient + (1.0 - ambient) *\n        max(dot(normalize(normal), light_dir), 0.0);\n}\n";
 
 #endif

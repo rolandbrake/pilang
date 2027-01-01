@@ -190,6 +190,9 @@ size_t gc_objectBytes(Object *obj)
         return sizeof(ObjFile);
     case OBJ_SOCKET:
         return sizeof(PiSocket);
+    case OBJ_MODEL3D:
+        return sizeof(ObjModel3D);
+
     case OBJ_CONTEXT:
         return sizeof(PiContext);
     case OBJ_CHART:
@@ -458,6 +461,14 @@ static void _mark_references(Object *obj)
         if (fn->bound_source)
             mark_object(fn->bound_source);
 
+        break;
+    }
+
+    case OBJ_MODEL3D:
+    {
+        ObjModel3D *model = (ObjModel3D *)obj;
+        if (model->ctx)
+            mark_object((Object *)model->ctx);
         break;
     }
 

@@ -54,6 +54,11 @@ Uploads an indexed triangle mesh to the GPU and returns a mesh handle.
 up to 65,535 vertices. Triangles are front-facing when their indices wind
 counter-clockwise as viewed from outside the mesh.
 
+The default mode is `draw3d.TRIANGLES`. For wireframes, set
+`mode: draw3d.WIREFRAME` and provide indices in pairs; each pair draws one
+line segment. Set `overlay: true` to draw the lines without depth testing.
+The older `"triangles"` and `"lines"` values remain supported.
+
 A mesh belongs to the canvas passed to `mesh`; it cannot be drawn on a
 different `draw3d` canvas. Its GPU resources are released when that canvas is
 closed.
@@ -104,6 +109,17 @@ one or more `draw` operations in the callback.
 
 Runs the event and rendering loop until the window closes or `draw3d.close` is
 called.
+
+### `draw3d.key(canvas, key)`
+
+Returns whether a key is currently held while the canvas has keyboard focus.
+Use `draw3d.KEY_UP` and `draw3d.KEY_DOWN` for the arrow keys. Query keys in
+the animation callback, after the frame loop has processed window events.
+
+### `draw3d.text(canvas, x, y, text, size = 16, color = 0xffffff)`
+
+Draws text in screen coordinates over the 3D scene. The supported sizes are
+16 and 20 pixels; size 20 is bold. Draw text after meshes to keep it visible.
 
 ### `draw3d.close(canvas)`
 

@@ -1,0 +1,111 @@
+// GPU wireframe stress test. Up/Down changes the cube count; Escape exits.
+import draw3d;
+import math.{sin, cos};
+import time.{clock};
+
+WIDTH = 1000
+HEIGHT = 700
+COLUMNS = 20
+ctx = draw3d.canvas(WIDTH, HEIGHT, "PiLang graphics stress test")
+
+cube = draw3d.mesh(ctx, {
+	position: [
+		[-.45, -.45, -.45],
+		[.45, -.45, -.45],
+		[-.45, .45, -.45],
+		[.45, .45, -.45],
+		[-.45, -.45, .45],
+		[.45, -.45, .45],
+		[-.45, .45, .45],
+		[.45, .45, .45]
+	],
+	color: [
+		[0, 1, 1],
+		[0, 1, 1],
+		[0, 1, 1],
+		[0, 1, 1],
+		[0, 1, 1],
+		[0, 1, 1],
+		[0, 1, 1],
+		[0, 1, 1]
+	],
+	mode: draw3d.WIREFRAME,
+	indices: [0, 1, 1, 3, 3, 2, 2, 0, 4, 5, 5, 7, 7, 6, 6, 4, 0, 4, 1, 5, 2, 6, 3, 7]
+})
+
+cube_count = 10000
+angle = 0
+fps = 0
+frame_count = 0
+fps_started = clock()
+next_input = 0
+
+fun render(canvas) {
+	let now = clock()
+
+	if now >= next_input {
+		if draw3d.key(canvas, draw3d.KEY_UP) {
+			cube_count += 25
+			next_input = now + .15
+		}
+
+		if draw3d.key(canvas, draw3d.KEY_DOWN) {
+			cube_count -= 25
+
+			if cube_count < 25
+				cube_count = 25
+
+			next_input = now + .15
+		}
+	}
+
+	draw3d.clear(canvas, draw3d.COLOR_BLACK)
+	angle += .015
+	let c = cos(angle), s = sin(angle)
+
+	for (i in 0..cube_count) {
+		let column = i % COLUMNS,
+			row = (i - column) / COLUMNS,
+			x = (column - (COLUMNS - 1) / 2) * 1.25,
+			y = (row - 3) * 1.25,
+			z = sin(i * .8 + angle * 2) * 2
+
+		draw3d.draw(canvas, cube, {
+			position: [x * c - z * s, y, (-x * s - z * c) - 18.75],
+			rotation: [0, angle, 0]
+		})
+	}
+
+	frame_count += 1
+	let elapsed = now - fps_started
+
+	if elapsed >= 1 {
+		fps = frame_count / elapsed
+		frame_count = 0
+		fps_started = now
+	}
+
+	draw3d.text(canvas,
+		16,
+		16,
+		"GPU wireframe stress test",
+		20,
+		0xffffff)
+
+	draw3d.text(canvas,
+		16,
+		44,
+		(("Cubes: " + cube_count) + "  Lines/frame: ") + cube_count * 12,
+		16,
+		0xd3d3d3)
+
+	draw3d.text(canvas,
+		16,
+		68,
+		("FPS: " + fps) + "  Up/Down: change load  Escape: close",
+		16,
+		0xd3d3d3)
+}
+
+draw3d.animate(ctx, render)
+draw3d.run(ctx)

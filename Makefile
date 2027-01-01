@@ -24,7 +24,8 @@ WEB_WASM ?= $(RELEASE_DIR)/pilang.wasm
 WEB_DATA ?= $(RELEASE_DIR)/pilang.data
 WEB_FONT_TARGET := $(RELEASE_DIR)/resources/JetBrainsMono-Light.ttf
 SHADER_HEADER := src/builtin/draw3d/generated_shaders.h
-SHADER_SOURCES := src/builtin/draw3d/shaders/default.vert src/builtin/draw3d/shaders/default.frag
+SHADER_SOURCES := src/builtin/draw3d/shaders/default.vert src/builtin/draw3d/shaders/default.frag \
+	src/builtin/draw3d/shaders/mesh.vert src/builtin/draw3d/shaders/mesh.frag
 
 CORE_SRCS := \
 	src/pi_main.c \
@@ -187,7 +188,7 @@ $(RELEASE_DIR):
 	$(MKDIR)
 
 $(SHADER_HEADER): $(SHADER_SOURCES) tools/embed_shaders.py
-	python tools/embed_shaders.py $@ src/builtin/draw3d/shaders/default.vert src/builtin/draw3d/shaders/default.frag
+	python tools/embed_shaders.py $@ $(SHADER_SOURCES)
 
 ifeq ($(USE_POWERSHELL),1)
 WEB_FONT_COPY = powershell -NoProfile -Command "New-Item -ItemType Directory -Force '$(RELEASE_DIR)/resources' | Out-Null; Copy-Item 'resources/JetBrainsMono-Light.ttf' '$(WEB_FONT_TARGET)' -Force"

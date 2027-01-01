@@ -474,7 +474,7 @@ static bool _try_setWindowIcon(SDL_Window *window, const char *path)
     return TRUE;
 }
 
-static void _set_windowIcon(SDL_Window *window)
+void dw_setWindowIcon(SDL_Window *window)
 {
     if (!window)
         return;
@@ -1183,7 +1183,7 @@ Value dw_canvas(VM *vm, int argc, Value *argv)
         }
     }
     else
-        _set_windowIcon((SDL_Window *)ctx->window);
+        dw_setWindowIcon((SDL_Window *)ctx->window);
 
     SDL_ShowWindow((SDL_Window *)ctx->window);
 

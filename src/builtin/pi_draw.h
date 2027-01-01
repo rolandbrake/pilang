@@ -5,6 +5,8 @@
 #include "../pi_value.h"
 #include "../pi_object.h"
 
+void dw_setWindowIcon(SDL_Window *window);
+
 // Create a new drawing canvas/window.
 Value dw_canvas(VM *vm, int argc, Value *argv);
 
