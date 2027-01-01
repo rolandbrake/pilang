@@ -1638,24 +1638,26 @@ Value cl_zip(VM *vm, int argc, Value *argv)
     Value result = NEW_OBJ(add_obj(vm, new_list(list_create(sizeof(Value)))));
     _col_root(vm, result);
     for (int i = 0; i < argc; i++)
+        _col_root(vm, argv[i]);
+    for (int i = 0; i < argc; i++)
         _col_root(vm, _col_iterator(vm, argv[i], "zip"));
 
     for (;;)
     {
-        Value row = NEW_OBJ(add_obj(vm, new_list(list_create(sizeof(Value)))));
+        Value row = NEW_OBJ(add_obj(vm, new_tuple(list_create(sizeof(Value)))));
         _col_root(vm, row);
         bool complete = TRUE;
         for (int i = 0; i < argc; i++)
         {
             Value item;
-            if (!vm_iteratorNext(vm, AS_ITERATOR(vm->stack[base + 1 + i]), NEW_NIL(), &item))
+            if (!vm_iteratorNext(vm, AS_ITERATOR(vm->stack[base + 1 + argc + i]), NEW_NIL(), &item))
             {
                 complete = FALSE;
                 break;
             }
-            _list_add(AS_CLIST(row), &item);
-            if (!IS_NUM(item))
-                AS_LIST(row)->is_numeric = FALSE;
+            if (IS_OBJ(item))
+                add_obj(vm, AS_OBJ(item));
+            _list_add(AS_TUPLE(row)->items, &item);
         }
         if (complete)
         {

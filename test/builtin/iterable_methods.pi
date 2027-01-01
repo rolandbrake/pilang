@@ -24,10 +24,10 @@ let all_items = iter([true, false, 7])
 assert(!all(all_items) && next(all_items) == 7, "all should stop after a false value")
 assert(enumerate("ab") == [[0, "a"], [1, "b"]], "enumerate should return index and value pairs")
 assert(enumerate([]) == [], "enumerate should accept an empty iterable")
-assert(zip(1..4, "ab") == [[1, "a"], [2, "b"]], "zip should stop at the shortest iterable")
-assert(col.zip(iter([1, 2]), ("x", "y")) == [[1, "x"], [2, "y"]], "col.zip should accept iterators and tuples")
+assert(zip(1..4, "ab") == [(1, "a"), (2, "b")], "zip should stop at the shortest iterable")
+assert(col.zip(iter([1, 2]), ("x", "y")) == [(1, "x"), (2, "y")], "col.zip should accept iterators and tuples")
 assert(zip([], [1]) == [], "zip should accept empty iterables")
-assert(zip([nil], [1]) == [[nil, 1]], "zip should retain nil elements")
+assert(zip([nil], [1]) == [(nil, 1)], "zip should retain nil elements")
 let pair = enumerate(["x"])[0]
 assert(pair[0] == 0 && pair[1] == "x", "enumerate pairs should preserve mixed types")
 
@@ -52,5 +52,10 @@ class GcIterator {
     }
 }
 assert(enumerate(GcIterator()) == [[0, 0], [1, 1], [2, 2]], "enumerate should keep intermediate values alive")
-assert(zip(GcIterator(), "abc") == [[0, "a"], [1, "b"], [2, "c"]], "zip should keep intermediate values alive")
+assert(zip(GcIterator(), "abc") == [(0, "a"), (1, "b"), (2, "c")], "zip should keep intermediate values alive")
 assert(sum(GcIterator()) == 3, "sum should keep the iterator alive")
+
+assert(zip(GcIterator(), "a" + "bc") == [(0, "a"), (1, "b"), (2, "c")], "zip should keep later inputs alive during gc")
+assert(zip([1], [2], [3]) == [(1, 2, 3)], "zip should group all inputs in tuples")
+assert(zip("abc", GcIterator()) == [("a", 0), ("b", 1), ("c", 2)], "zip should keep tuple elements alive while advancing later iterators")
+assert(type(zip([1], [2])[0]) == "tuple", "zip rows should be tuples")

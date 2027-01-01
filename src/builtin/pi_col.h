@@ -107,7 +107,7 @@ Value cl_shuffle(VM *vm, int argc, Value *argv);
 // Returns a shallow copy of a list or string.
 Value cl_copy(VM *vm, int argc, Value *argv);
 
-// used to combine multiple iterables into a single iterable
+// Groups iterable elements into tuples, stopping at the shortest input.
 Value cl_zip(VM *vm, int argc, Value *argv);
 Value cl_join(VM *vm, int argc, Value *argv);
 

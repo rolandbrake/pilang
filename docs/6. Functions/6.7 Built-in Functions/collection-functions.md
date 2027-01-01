@@ -170,13 +170,13 @@ is itself a pair; access it using `pair[0]` and `pair[1]`.
 ### `zip(first, second, ...)`
 
 Accepts at least two iterables and eagerly returns a new list of rows. Each
-row is a list containing one value from each input in argument order. Reading
+row is a tuple containing one value from each input in argument order. Reading
 stops when the first input is exhausted, so the result has the length of the
 shortest input. Empty inputs produce `[]`. `nil` values are retained.
 
 ```swift
-println(zip([1, 2, 3], "ab")) // [[1, "a"], [2, "b"]]
-println(zip([nil], [7]))      // [[nil, 7]]
+println(zip([1, 2, 3], "ab")) // [(1, "a"), (2, "b")]
+println(zip([nil], [7]))      // [(nil, 7)]
 ```
 
 Inputs are advanced from left to right. If a later iterator ends, earlier
@@ -212,7 +212,7 @@ The `col` module exports additional collection helpers:
 - `col.reverse(collection)`: returns a reversed copy of a list or string
 - `col.shuffle(list)`: shuffles a list in place and returns it
 - `col.copy(collection)`: copies a list, string, or set
-- `col.zip(a, b, ...)`: returns a list of grouped items from iterables
+- `col.zip(a, b, ...)`: returns a list of tuples grouped from iterables
 - `col.join(collection, separator = "")`: joins a list or tuple into a string
 - `col.is_iterable(value)`: returns whether a value is iterable
 - `col.add(set, value, ...)`: adds values or iterable contents to a set and returns it
@@ -225,6 +225,6 @@ let values = [3, 1, 2]
 col.sort(values)
 println(values) // [1, 2, 3]
 
-println(col.zip(["x", "y"], [1, 2])) // [["x", 1], ["y", 2]]
+println(col.zip(["x", "y"], [1, 2])) // [("x", 1), ("y", 2)]
 println(col.join(["x", "y"], ""))    // xy
 ```
