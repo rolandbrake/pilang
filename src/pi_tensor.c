@@ -48,7 +48,8 @@ static void _tensor_sbInit(TensorStringBuilder *sb, const char *seed)
 
 static bool _tensor_shouldPrintIndex(PiTensor *tensor, int dim, int index)
 {
-    return tensor->shape[dim] <= 10 || index < 3 ||
+    return tensor->print_full || tensor->size <= 1000 ||
+           tensor->shape[dim] <= 10 || index < 3 ||
            index >= tensor->shape[dim] - 3;
 }
 
@@ -91,7 +92,7 @@ static void _tensor_appendValues(TensorStringBuilder *sb, PiTensor *tensor,
                     else
                     {
                         _tensor_sbAppend(sb, ",\n");
-                        _tensor_appendIndent(sb, 8 + dim);
+                        _tensor_appendIndent(sb, 3 + dim);
                     }
                 }
                 _tensor_sbAppend(sb, "...");
@@ -107,7 +108,7 @@ static void _tensor_appendValues(TensorStringBuilder *sb, PiTensor *tensor,
             else
             {
                 _tensor_sbAppend(sb, ",\n");
-                _tensor_appendIndent(sb, 8 + dim);
+                _tensor_appendIndent(sb, 3 + dim);
             }
         }
         indices[dim] = i;
@@ -170,27 +171,12 @@ bool tensor_isIntegerType(TensorType type)
 char *tensor_format(PiTensor *tensor)
 {
     TensorStringBuilder sb;
-    _tensor_sbInit(&sb, "tensor(");
+    _tensor_sbInit(&sb, "t(");
     int indices[MAX_TENSOR_DIMS] = {0};
 
     _tensor_appendValues(&sb, tensor, 0, indices);
 
-    _tensor_sbAppend(&sb, ", dtype=");
-    _tensor_sbAppend(&sb, tensor_typeName(tensor->type));
-    _tensor_sbAppend(&sb, ", shape=(");
-
-    for (int i = 0; i < tensor->ndim; i++)
-    {
-        if (i)
-            _tensor_sbAppend(&sb, ", ");
-        char dimension[32];
-        snprintf(dimension, sizeof(dimension), "%d", tensor->shape[i]);
-        _tensor_sbAppend(&sb, dimension);
-    }
-
-    if (tensor->ndim == 1)
-        _tensor_sbAppend(&sb, ",");
-    _tensor_sbAppend(&sb, "))");
+    _tensor_sbAppend(&sb, ")");
 
     return sb.buffer;
 }
@@ -399,6 +385,7 @@ static Object *_new_tensorWithInit(int ndim, int *shape, TensorType type,
     tensor->offset = 0;
     tensor->is_dense = 1;
     tensor->is_view = 0;
+    tensor->print_full = 0;
 
     size_t shape_count = ndim > 0 ? (size_t)ndim : 1;
 
@@ -472,6 +459,7 @@ Object *new_tensorView(PiTensor *source, int ndim, const int *shape,
     view->current = 0;
     view->is_dense = 0;
     view->is_view = 1;
+    view->print_full = 0;
 
     size_t shape_count = ndim > 0 ? (size_t)ndim : 1;
 
@@ -1686,6 +1674,7 @@ Value tensor_getIndexed(VM *vm, PiTensor *tensor, int index_count,
     {
         int shape[] = {plan.full_mask_count};
         PiTensor *result = (PiTensor *)add_obj(vm, new_tensorUninit(1, shape, tensor->type));
+        result->print_full = 1;
         for (int i = 0; i < plan.full_mask_count; i++)
             tensor_setFlat(result, i, tensor_getFlat(tensor, plan.full_mask_positions[i]));
         _tensor_freeIndexPlan(&plan);
@@ -1717,12 +1706,14 @@ Value tensor_getIndexed(VM *vm, PiTensor *tensor, int index_count,
         }
         PiTensor *result = (PiTensor *)add_obj(vm, new_tensorView(
             tensor, output_axis, shape, strides, offset));
+        result->print_full = 1;
         _tensor_freeIndexPlan(&plan);
         return NEW_OBJ(result);
     }
 
     PiTensor *result = (PiTensor *)add_obj(vm, new_tensorUninit(
         plan.output_ndim, plan.output_shape, tensor->type));
+    result->print_full = 1;
 
     int output_coordinates[MAX_TENSOR_DIMS] = {0};
     int input_coordinates[MAX_TENSOR_DIMS]  = {0};

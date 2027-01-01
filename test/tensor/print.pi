@@ -1,8 +1,13 @@
 import tensor.{tensor, ones}
 
 let v = tensor([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
-assert(str(v) == "tensor([1, 2, 3, ..., 10, 11, 12], dtype=float64, shape=(12,))", "large tensor vectors should summarize middle elements")
+assert(str(v) == "t([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])", "short tensors should display every value without metadata")
+assert(str(tensor([[1, 2], [3, 4]])) == "t([[1, 2],\n   [3, 4]])", "matrix rows should align")
 
-let m = ones(12, 12)
-let m_repr = str(m)
-assert(m_repr.contains("...") && m_repr.contains(",\n        ") && m_repr.contains("dtype=float64, shape=(12, 12)"), "large tensor matrices should use multiline summarized output with metadata")
+let large = ones(1001)
+assert(str(large) == "t([1, 1, 1, ..., 1, 1, 1])", "very long tensors should be summarized")
+assert(!str(large[:]).contains("...") && str(large[:]) == str(ones(1000))[0:-2] + ", 1])", "large slices should display every value")
+let matrix = ones(2, 1001)
+assert(!str(matrix[0]).contains("..."), "indexed tensor rows should display every value")
+let selected = large[ones(1001).bool()]
+assert(!str(selected).contains("..."), "masked indexing should display every value")

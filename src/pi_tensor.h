@@ -47,6 +47,7 @@ typedef struct PiTensor
 
     uint8_t is_dense; // 1 if the tensor is dense (contiguous), 0 if sparse or view
     uint8_t is_view;  // 1 if the tensor is a view of another
+    uint8_t print_full; // 1 for results of indexing or slicing
 
 } PiTensor;
 
