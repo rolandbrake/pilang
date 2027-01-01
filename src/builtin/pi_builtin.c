@@ -55,6 +55,7 @@ BuiltinFunc builtin_functions[] = {
     {"is_list", pi_isList},
     {"is_map", pi_isMap},
     {"num", pi_num},
+    {"int", tp_int},
     {"str", pi_str},
     {"bool", pi_bool},
     {"list", pi_list},

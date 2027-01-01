@@ -74,12 +74,17 @@ println(string.is_alnum("abc123")) // true
 println(string.is_alnum("abc_123")) // false
 ```
 
-## `string.split(text, separator)`
+## `string.split(text, separator = "\n")`
 
-Splits a string into a list. If `separator` is empty, the string is split into
-single-character strings.
+Splits a string into a list. The separator defaults to newline (`"\n"`). If
+`separator` is empty, the string is split into single-byte strings. Otherwise,
+each byte in the separator is treated as a delimiter, and empty pieces from
+adjacent or boundary delimiters are omitted. A carriage return in `"\r\n"`
+is retained unless it is included in the separator.
 
 ```swift
 println(string.split("a,b,c", ",")) // ["a", "b", "c"]
 println(string.split("abc", ""))    // ["a", "b", "c"]
+println(string.split("a\nb"))       // ["a", "b"]
+println("hello, world".split())     // ["hello, world"]
 ```

@@ -21,17 +21,26 @@ println(is_list([1]))   // true
 ## Conversion
 
 - `num(value)`: converts a compatible value to a number
+- `int(value)`: converts a number or decimal integer string to an integer-valued number, using the same conversion as `type.int`
 - `str(value)`: converts a value to a string
 - `bool(value)`: converts a value to a boolean using Pilang truthiness
 - `list(value)`: converts an iterable value to a list
 
 ```swift
 println(num("42"))    // 42
+println(int("42"))    // 42
+println(int(-3.9))    // -3
 println(str(42))      // "42"
 println(bool(""))     // false
 println(bool([1, 2])) // true
 println(list(1..4))   // [1, 2, 3]
 ```
+
+`int` truncates numeric fractions toward zero. Its string input permits leading
+whitespace and an optional sign, followed by decimal digits. Empty strings,
+trailing characters, non-finite numbers, and out-of-range strings are errors.
+The result is a Pilang number, so floating-point precision applies to large
+integers.
 
 ## Truthiness
 

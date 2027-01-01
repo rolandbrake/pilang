@@ -21,9 +21,11 @@ Use global `type(value)` when you need the runtime type name itself.
 
 ## `type.size(value)`
 
-Returns a size-like value for the input. For strings, lists, maps, tensors, and
-ranges, this reports their logical size. For primitives, it reports the runtime
-value slot size.
+Returns a size-like value for the input. For strings, lists, and maps, it
+reports their lengths; for tensors, it reports the total element count. For
+ranges, the current implementation calculates `(end - start) / step + 1`,
+which is not necessarily the number of values iterated. For primitives, it
+reports the runtime value slot size.
 
 ```swift
 println(tp.size("abc"))     // 3
@@ -40,7 +42,12 @@ println(tp.nil(nil)) // true
 
 ## `type.int(value)`
 
-Converts a number or numeric string to an integer number. Floats are truncated.
+Converts a number or a decimal integer string to an integer-valued number.
+Fractions are truncated toward zero. Global `int(value)` uses the same
+implementation and conversion rules. Strings may have leading whitespace and
+an optional sign, followed by decimal digits; trailing characters, empty
+strings, non-finite numbers, and out-of-range strings cause an error. Pilang
+numbers use floating-point representation, so large integers can be rounded.
 
 ```swift
 println(tp.int(3.9))    // 3

@@ -1,0 +1,8 @@
+import string:st
+
+assert(st.split("first\nsecond") == ["first", "second"], "string.split should default to newline")
+assert(st.split("hello, world") == ["hello, world"], "default split should not split spaces or commas")
+assert(st.split("a,b", ",") == ["a", "b"], "explicit separators should keep working")
+assert(st.split("a,b;c", ",;") == ["a", "b", "c"], "nonempty separators should remain delimiter sets")
+assert(st.split("a\r\nb") == ["a\r", "b"], "default splitting should use newline without removing carriage returns")
+assert(st.split("abc", "") == ["a", "b", "c"], "empty separators should split into characters")

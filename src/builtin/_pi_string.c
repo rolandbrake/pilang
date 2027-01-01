@@ -373,11 +373,11 @@ Value st_isAlnum(VM *vm, int argc, Value *argv)
 
 Value st_split(VM *vm, int argc, Value *argv)
 {
-    if (argc < 2 || !IS_STRING(argv[0]) || !IS_STRING(argv[1]))
-        vm_error(vm, "[split] expects two string arguments.");
+    if (argc < 1 || !IS_STRING(argv[0]) || (argc >= 2 && !IS_STRING(argv[1])))
+        vm_error(vm, "[split] expects a string and an optional string separator.");
 
     const char *str = AS_CSTRING(argv[0]);
-    const char *delim = AS_CSTRING(argv[1]);
+    const char *delim = argc >= 2 ? AS_CSTRING(argv[1]) : "\n";
 
     size_t len = strlen(str);
     List *result = list_create(sizeof(Value));

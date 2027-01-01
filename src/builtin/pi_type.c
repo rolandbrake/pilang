@@ -1,3 +1,7 @@
+#include <ctype.h>
+#include <errno.h>
+#include <math.h>
+
 #include "pi_type.h"
 #include "pi_builtin.h"
 #include "../pi_object.h"
@@ -139,17 +143,31 @@ Value tp_int(VM *vm, int argc, Value *argv)
 
     if (IS_NUM(argv[0]))
     {
-        return NEW_NUM((double)(long)AS_NUM(argv[0]));
+        double value = AS_NUM(argv[0]);
+        if (!isfinite(value))
+            vm_error(vm, "[int] number must be finite.");
+        return NEW_NUM(trunc(value));
     }
     else if (IS_STRING(argv[0]))
     {
-        char *endptr;
-        long val = strtol(AS_CSTRING(argv[0]), &endptr, 10);
-
-        if (*endptr != '\0')
+        const char *text = AS_CSTRING(argv[0]);
+        const char *cursor = text;
+        while (isspace((unsigned char)*cursor))
+            cursor++;
+        if (*cursor == '+' || *cursor == '-')
+            cursor++;
+        if (!isdigit((unsigned char)*cursor))
+            vm_error(vm, "[int] cannot parse string to integer.");
+        while (isdigit((unsigned char)*cursor))
+            cursor++;
+        if (*cursor != '\0')
             vm_error(vm, "[int] cannot parse string to integer.");
 
-        return NEW_NUM((double)val);
+        errno = 0;
+        double value = strtod(text, NULL);
+        if (errno == ERANGE || !isfinite(value))
+            vm_error(vm, "[int] integer string is out of range.");
+        return NEW_NUM(value);
     }
 
     vm_error(vm, "[int] argument must be a number or a string.");

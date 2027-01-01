@@ -4,6 +4,8 @@ This documentation is organized as a numbered reference for learning and using P
 
 ## Table of Contents
 
+- [Quick Reference](16.%20Quick%20Reference/README.md): syntax, built-ins, methods, module exports, and recipes.
+
 - [1. Introduction](1.%20Introduction/README.md)
   - [1.1 What is Pilang?](1.%20Introduction/1.1-what-is-pilang.md)
   - [1.2 Features](1.%20Introduction/1.2-features.md)

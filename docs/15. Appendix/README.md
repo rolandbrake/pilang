@@ -4,6 +4,8 @@ The appendix collects reference material that is useful while reading or writing
 
 Use this section when you need a compact lookup for grammar, keywords, operators, built-ins, project history, or common questions.
 
+For a practical overview, see the [quick reference](../16.%20Quick%20Reference/README.md).
+
 ## Sections
 
 - [15.1 Full Grammar](15.1-full-grammar.md)

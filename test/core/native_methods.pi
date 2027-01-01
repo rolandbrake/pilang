@@ -8,6 +8,10 @@ assert("hello".indexOf("ll") == 2, "string.indexOf(value) should alias index");
 assert("hello".length() == 5, "string.length() should alias len");
 assert("a,b,c".split(",") == ["a", "b", "c"], "string.split(separator) should call string.split");
 assert("abc".split("") == ["a", "b", "c"], "string.split empty separator should split into characters");
+assert("hello, world".split() == ["hello, world"], "string.split should default to newline");
+assert("first\nsecond".split() == ["first", "second"], "string.split should split newlines by default");
+assert("a\n\nb\n".split() == ["a", "b"], "default split should preserve existing empty-token behavior");
+assert("".split() == [], "default split should accept an empty string");
 
 let items = [];
 items.append("a");
