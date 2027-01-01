@@ -2877,7 +2877,7 @@ OP_BINARY:
                         Value num = NEW_NUM(sum);
                         _list_add(temp, &num);
                     }
-                    Value row = NEW_OBJ(new_list(temp));
+                    Value row = NEW_OBJ(add_obj(vm, new_list(temp)));
                     _list_add(result, &row);
                 }
                 Object *res_obj = add_obj(vm, new_list(result));

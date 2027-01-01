@@ -312,7 +312,7 @@ Value pi_keys(VM *vm, int argc, Value *argv)
                     continue;
                 Value marker = NEW_NIL();
                 ht_put(seen, it.key, &marker);
-                Value key = NEW_OBJ(new_pistring(strdup(it.key)));
+                Value key = NEW_OBJ(add_obj(vm, new_pistring(strdup(it.key))));
                 _list_add(list, &key);
             }
         }
@@ -326,7 +326,7 @@ Value pi_keys(VM *vm, int argc, Value *argv)
         HT_Iterator names = _ht_iterator(instance->_class->field_names);
         while (_ht_next(&names))
         {
-            Value key = NEW_OBJ(new_pistring(strdup(names.key)));
+            Value key = NEW_OBJ(add_obj(vm, new_pistring(strdup(names.key))));
             _list_add(list, &key);
         }
         if (instance->fields)
@@ -334,7 +334,7 @@ Value pi_keys(VM *vm, int argc, Value *argv)
             HT_Iterator it = _ht_iterator(instance->fields);
             while (_ht_next(&it))
             {
-                Value key = NEW_OBJ(new_pistring(strdup(it.key)));
+                Value key = NEW_OBJ(add_obj(vm, new_pistring(strdup(it.key))));
                 _list_add(list, &key);
             }
         }
@@ -351,7 +351,8 @@ Value pi_keys(VM *vm, int argc, Value *argv)
     while (_ht_next(&it))
     {
         const char *key = it.key;
-        _list_add(list, &NEW_OBJ(new_pistring(strdup(key))));
+        Value item = NEW_OBJ(add_obj(vm, new_pistring(strdup(key))));
+        _list_add(list, &item);
     }
 
     return NEW_OBJ(new_list(list));

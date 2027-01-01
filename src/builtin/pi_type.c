@@ -212,28 +212,41 @@ Value pi_list(VM *vm, int argc, Value *argv)
         vm_error(vm, "[list] expects one argument.");
 
     Value arg = argv[0];
-    List *new_items = list_create(sizeof(Value));
+    if (!IS_OBJ(arg) || !is_iterable(AS_OBJ(arg)))
+        vm_error(vm, "[list] argument is not iterable.");
+    if (vm->sp > STACK_MAX - 3)
+        vm_error(vm, "[list] stack overflow.");
 
+    int base = vm->sp;
+    vm->stack[vm->sp++] = arg;
+    Value result = NEW_OBJ(add_obj(vm, new_list(list_create(sizeof(Value)))));
+    vm->stack[vm->sp++] = result;
     if (IS_LIST(arg))
     {
-        // list(x) creates a shallow copy; contained objects are shared.
         List *original_items = AS_LIST(arg)->items;
         for (int i = 0; i < original_items->size; i++)
-            _list_add(new_items, _list_getAt(original_items, i));
-    }
-    else if (IS_OBJ(arg) && is_iterable(AS_OBJ(arg)))
-    {
-        Value iterator = vm_newIterator(vm, arg);
-        Value item;
-        while (vm_iteratorNext(vm, AS_ITERATOR(iterator), NEW_NIL(), &item))
         {
-            _list_add(new_items, &item);
+            Value item = *(Value *)_list_getAt(original_items, i);
+            _list_add(AS_CLIST(result), &item);
+            if (!IS_NUM(item))
+                AS_LIST(result)->is_numeric = FALSE;
         }
     }
     else
-        vm_error(vm, "[list] argument is not iterable.");
-
-    return NEW_OBJ(new_list(new_items));
+    {
+        Value iterator = vm_newIterator(vm, arg);
+        vm->stack[vm->sp++] = iterator;
+        Value item;
+        while (vm_iteratorNext(vm, AS_ITERATOR(iterator), NEW_NIL(), &item))
+        {
+            if (IS_OBJ(item)) add_obj(vm, AS_OBJ(item));
+            _list_add(AS_CLIST(result), &item);
+            if (!IS_NUM(item)) AS_LIST(result)->is_numeric = FALSE;
+        }
+    }
+    while (vm->sp > base)
+        vm->stack[--vm->sp] = NEW_NIL();
+    return result;
 }
 
 Value tp_bytes(VM *vm, int argc, Value *argv)

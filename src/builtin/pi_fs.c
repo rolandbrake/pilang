@@ -445,9 +445,9 @@ static char *_file_readAll(FILE *fp, int *status)
     return content;
 }
 
-static void _list_addName(List *list, const char *name)
+static void _list_addName(VM *vm, List *list, const char *name)
 {
-    Value item = NEW_OBJ(new_pistring(strdup(name)));
+    Value item = NEW_OBJ(add_obj(vm, new_pistring(strdup(name))));
     _list_add(list, &item);
 }
 
@@ -1036,7 +1036,7 @@ Value fs_listdir(VM *vm, int argc, Value *argv)
         if (strcmp(data.cFileName, ".") == 0 || strcmp(data.cFileName, "..") == 0)
             continue;
 
-        _list_addName(list, data.cFileName);
+        _list_addName(vm, list, data.cFileName);
     } while (FindNextFileA(h, &data));
 
     FindClose(h);
@@ -1051,7 +1051,7 @@ Value fs_listdir(VM *vm, int argc, Value *argv)
         if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
             continue;
 
-        _list_addName(list, entry->d_name);
+        _list_addName(vm, list, entry->d_name);
     }
 
     closedir(dir);

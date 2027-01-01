@@ -383,7 +383,7 @@ Value st_split(VM *vm, int argc, Value *argv)
     List *result = list_create(sizeof(Value));
 
     if (len == 0)
-        return NEW_OBJ(new_list(result));
+        return NEW_OBJ(add_obj(vm, new_list(result)));
 
     // Empty delimiter splits into individual characters.
     if (delim[0] == '\0')
@@ -391,10 +391,10 @@ Value st_split(VM *vm, int argc, Value *argv)
         for (size_t i = 0; i < len; i++)
         {
             char ch[2] = {str[i], '\0'};
-            Value item = NEW_OBJ(new_pistring(strdup(ch)));
+            Value item = NEW_OBJ(add_obj(vm, new_pistring(strdup(ch))));
             _list_add(result, &item);
         }
-        return NEW_OBJ(new_list(result));
+        return NEW_OBJ(add_obj(vm, new_list(result)));
     }
 
     // strtok modifies the string in place, so work on a copy.
@@ -405,13 +405,13 @@ Value st_split(VM *vm, int argc, Value *argv)
     char *token = strtok(copy, delim);
     while (token != NULL)
     {
-        Value item = NEW_OBJ(new_pistring(strdup(token)));
+        Value item = NEW_OBJ(add_obj(vm, new_pistring(strdup(token))));
         _list_add(result, &item);
         token = strtok(NULL, delim);
     }
     free(copy);
 
-    return NEW_OBJ(new_list(result));
+    return NEW_OBJ(add_obj(vm, new_list(result)));
 }
 
 static BuiltinFunc string_funcs[] = {

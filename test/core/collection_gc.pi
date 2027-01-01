@@ -1,0 +1,37 @@
+import sys
+import fs
+let map_keys = keys({left: 1, right: 2})
+let filenames = fs.listdir(".")
+sys.gc()
+assert(map_keys == ["left", "right"], "map keys survive gc")
+assert(len(filenames) > 0, "directory listing survives gc")
+for name in filenames { assert(type(name) == "string", "directory entries are strings") }
+
+let chars = "abc".split("")
+sys.gc()
+assert(chars == ["a", "b", "c"], "split chars survive gc")
+let lines = "a\nb".split()
+sys.gc()
+assert(lines == ["a", "b"], "split tokens survive gc")
+let total_parts = 0
+for part in "a\nb\nc".split() {
+    sys.gc()
+    total_parts += len(part)
+}
+assert(total_parts == 3, "split loop survives gc")
+let product = [[1, 2], [3, 4]] * [[2, 0], [0, 2]]
+sys.gc()
+assert(product == [[2, 4], [6, 8]], "matrix rows survive gc")
+class CollectingStrings {
+    constructor() { this.i = 0 }
+    iterator() { return this }
+    next() {
+        sys.gc()
+        if this.i >= 3 { return nil }
+        this.i += 1
+        return "entry" + this.i
+    }
+}
+let strings = list(CollectingStrings())
+sys.gc()
+assert(strings == ["entry1", "entry2", "entry3"], "list keeps iterator values through gc")
