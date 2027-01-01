@@ -1,0 +1,50 @@
+import sys
+let numbers = [3, 1, 2]
+assert(sort(numbers) == [1, 2, 3] && numbers == [3, 1, 2], "sort copies input")
+assert(sort({z: 1, a: 2}) == ["a", "z"], "maps sort keys")
+assert(sort([(2, "a"), (1, "z"), (1, "a")]) == [(1, "a"), (1, "z"), (2, "a")], "tuple ordering")
+let calls = 0
+fun get_key(x) {
+    calls++
+    sys.gc()
+    return x[1]
+}
+let pairs = [("a", 2), ("b", 1), ("c", 2)]
+assert(sort(pairs, key=get_key) == [("b", 1), ("a", 2), ("c", 2)], "key and stability")
+assert(calls == 3, "key called once per item")
+assert(sort(pairs, get_key, reverse=true) == [("a", 2), ("c", 2), ("b", 1)], "reverse stability")
+assert(sort("cab") == ["a", "b", "c"], "string iterator")
+assert(sort([]) == [], "empty")
+let saved = {x: [1], y: [2]}.items()
+sys.gc()
+assert(saved == [("x", [1]), ("y", [2])], "items retain nested values across gc")
+assert(sort(["2", "10", "1"]) == ["1", "10", "2"], "numeric strings sort lexicographically")
+assert(sort({"2": 1, "10": 2}) == ["10", "2"], "numeric map keys sort lexicographically")
+class CollectingCounter {
+    constructor() { this.i = 0 }
+    iterator() { sys.gc(); return this }
+    next() {
+        sys.gc()
+        let garbage = []
+        for x in 0..200 { garbage.push(x -> x + 1) }
+        if this.i >= 3 { return nil }
+        this.i += 1
+        return this.i
+    }
+}
+fun make_sort_key() {
+    let factor = -1
+    return x -> x * factor
+}
+assert(sort(CollectingCounter(), make_sort_key()) == [3, 2, 1], "positional key survives iterator gc")
+assert(sort(CollectingCounter(), key=make_sort_key()) == [3, 2, 1], "keyword key survives iterator gc")
+let data = {first: 1, second: [2]}
+let entries = data.items()
+data.first = 3
+sys.gc()
+assert(entries == [("first", 1), ("second", [2])], "items retain snapshot pairs")
+assert(data.items() == [("first", 3), ("second", [2])], "items use current values")
+assert({}.items() == [], "empty map items")
+assert(data.get("first") == 3, "map.get remains available with map.items")
+assert(sort([false]) == [false], "single boolean is sortable")
+assert(sort([true, 0, false]) == [0, false, true], "booleans compare with numbers")

@@ -242,6 +242,7 @@ static NativeMethod native_methods[] = {
     {OBJ_CHART, "subplot", pt_subplot},
 
     {OBJ_MAP, "get", pi_mapGet},
+    {OBJ_MAP, "items", pi_mapItems}
 };
 
 static int native_methodCount = sizeof(native_methods) / sizeof(NativeMethod);
@@ -289,10 +290,10 @@ NativeMethod *pi_nativeMethodFor(ObjectType type, const char *name)
         break;
     case OBJ_CHART:
         first = 199;
-        last = native_methodCount - 1;
+        last = native_methodCount - 2;
         break;
     case OBJ_MAP:
-        first = native_methodCount - 1;
+        first = native_methodCount - 2;
         break;
     default:
         return NULL;

@@ -75,6 +75,7 @@ Value pi_any(VM *vm, int argc, Value *argv);
 Value pi_all(VM *vm, int argc, Value *argv);
 Value pi_enumerate(VM *vm, int argc, Value *argv);
 Value pi_mapGet(VM *vm, int argc, Value *argv);
+Value pi_mapItems(VM *vm, int argc, Value *argv);
 
 // Prepends one or more values to the beginning of a list or string.
 Value cl_unshift(VM *vm, int argc, Value *argv);

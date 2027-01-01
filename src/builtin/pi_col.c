@@ -6,6 +6,7 @@
 
 #include "pi_col.h"
 #include "../pi_list.h"
+#include "../pi_func.h"
 #include "pi_builtin.h"
 #include "pi_kwargs.h"
 
@@ -838,13 +839,123 @@ Value cl_sort(VM *vm, int argc, Value *argv)
     return NEW_NIL();
 }
 
+static void _col_root(VM *vm, Value value);
+
+static int _sort_compare(VM *vm, Value a, Value b)
+{
+    if ((IS_NUM(a) || IS_BOOL(a)) && (IS_NUM(b) || IS_BOOL(b)))
+    {
+        double x = as_number(a), y = as_number(b);
+        if (isnan(x) || isnan(y))
+            return isnan(x) ? (isnan(y) ? 0 : 1) : -1;
+        return (x > y) - (x < y);
+    }
+    if (IS_STRING(a) && IS_STRING(b))
+        return strcmp(AS_CSTRING(a), AS_CSTRING(b));
+    if ((IS_TUPLE(a) && IS_TUPLE(b)) || (IS_LIST(a) && IS_LIST(b)))
+    {
+        List *left = IS_TUPLE(a) ? AS_TUPLE(a)->items : AS_LIST(a)->items;
+        List *right = IS_TUPLE(b) ? AS_TUPLE(b)->items : AS_LIST(b)->items;
+        int n = left->size < right->size ? left->size : right->size;
+        for (int i = 0; i < n; i++)
+        {
+            int cmp = _sort_compare(vm, *(Value *)_list_getAt(left, i),
+                                    *(Value *)_list_getAt(right, i));
+            if (cmp)
+                return cmp;
+        }
+        return (left->size > right->size) - (left->size < right->size);
+    }
+    vm_error(vm, "[sort] elements are not comparable.");
+    return 0;
+}
+
 Value pi_sort(VM *vm, int argc, Value *argv)
 {
-    if (argc != 1)
-        vm_error(vm, "[sort] expects one iterable.");
+    if (argc < 1 || argc > 2)
+        vm_error(vm, "[sort] expects an iterable and an optional key function.");
+    _kw_check(vm, "sort", " key reverse ");
+    Value key = argc == 2 ? argv[1] : NEW_NIL(), option;
+    if (_kw_get(_kw_map(vm), "key", &option))
+    {
+        if (argc == 2)
+            vm_error(vm, "[sort] key specified twice.");
+        key = option;
+    }
+    if (!IS_NIL(key) && !IS_FUN(key))
+        vm_error(vm, "[sort] key must be a function.");
+    bool reverse = _kw_get(_kw_map(vm), "reverse", &option) && as_bool(option);
+    if (!IS_OBJ(argv[0]) || !is_iterable(AS_OBJ(argv[0])))
+        vm_error(vm, "[sort] expects an iterable.");
 
-    Value result = pi_list(vm, 1, argv);
-    cl_sort(vm, 1, &result);
+    int base = vm->sp;
+    _col_root(vm, argv[0]);
+    _col_root(vm, key);
+    _col_root(vm, vm->_kw_args);
+    Value result = NEW_OBJ(add_obj(vm, new_list(list_create(sizeof(Value)))));
+    _col_root(vm, result);
+    Value iterator = vm_newIterator(vm, argv[0]);
+    _col_root(vm, iterator);
+    Value item;
+    while (vm_iteratorNext(vm, AS_ITERATOR(iterator), NEW_NIL(), &item))
+    {
+        if (IS_OBJ(item))
+            add_obj(vm, AS_OBJ(item));
+        _list_add(AS_CLIST(result), &item);
+        if (!IS_NUM(item))
+            AS_LIST(result)->is_numeric = FALSE;
+    }
+    Value keys = NEW_OBJ(add_obj(vm, new_list(list_create(sizeof(Value)))));
+    _col_root(vm, keys);
+    int count = AS_CLIST(result)->size;
+    for (int i = 0; i < count; i++)
+    {
+        item = *(Value *)_list_getAt(AS_CLIST(result), i);
+        Value sort_key = IS_NIL(key) ? item : call_func(vm, AS_FUN(key), 1, &item, NEW_NIL());
+        if (IS_OBJ(sort_key))
+            add_obj(vm, AS_OBJ(sort_key));
+        _list_add(AS_CLIST(keys), &sort_key);
+        if (!IS_NUM(sort_key))
+            AS_LIST(keys)->is_numeric = FALSE;
+    }
+    Value tmp_items = NEW_OBJ(add_obj(vm, new_list(list_copy(AS_CLIST(result)))));
+    _col_root(vm, tmp_items);
+    AS_LIST(tmp_items)->is_numeric = FALSE;
+    Value tmp_keys = NEW_OBJ(add_obj(vm, new_list(list_copy(AS_CLIST(keys)))));
+    _col_root(vm, tmp_keys);
+    AS_LIST(tmp_keys)->is_numeric = FALSE;
+    for (int width = 1; width<count; width = width> count / 2 ? count : width * 2)
+    {
+        List *src = AS_CLIST(result), *src_keys = AS_CLIST(keys);
+        List *dst = AS_CLIST(tmp_items), *dst_keys = AS_CLIST(tmp_keys);
+        for (int start = 0; start < count;)
+        {
+            int mid = start + (width < count - start ? width : count - start);
+            int end = mid + (width < count - mid ? width : count - mid);
+            int l = start, r = mid;
+            for (int j = start; j < end; j++)
+            {
+                int take_left = r == end;
+                if (l < mid && r < end)
+                {
+                    int cmp = _sort_compare(vm, *(Value *)_list_getAt(src_keys, l), *(Value *)_list_getAt(src_keys, r));
+                    take_left = reverse ? cmp >= 0 : cmp <= 0;
+                }
+                int index = take_left ? l++ : r++;
+                _list_set(dst, j, _list_getAt(src, index));
+                _list_set(dst_keys, j, _list_getAt(src_keys, index));
+            }
+            start = end;
+        }
+        Value swap = result;
+        result = tmp_items;
+        tmp_items = swap;
+        swap = keys;
+        keys = tmp_keys;
+        tmp_keys = swap;
+    }
+    while (vm->sp > base)
+        vm->stack[--vm->sp] = NEW_NIL();
     return result;
 }
 
@@ -864,7 +975,8 @@ static Value _col_iterator(VM *vm, Value value, const char *name)
 
 static Value _col_reduceIterable(VM *vm, int argc, Value *argv, int operation)
 {
-    const char *name = operation == 0 ? "sum" : operation == 1 ? "any" : "all";
+    const char *name = operation == 0 ? "sum" : operation == 1 ? "any"
+                                                               : "all";
     if (argc != 1)
         vm_errorf(vm, "[%s] expects one iterable.", name);
     Value iterator = _col_iterator(vm, argv[0], name);
@@ -924,7 +1036,38 @@ Value pi_mapGet(VM *vm, int argc, Value *argv)
     if (argc < 2 || argc > 3 || !IS_MAP(argv[0]))
         vm_error(vm, "[get] expects a key and optional default.");
     return map_has(AS_MAP(argv[0]), argv[1]) ? map_get(AS_MAP(argv[0]), argv[1])
-                                             : argc == 3 ? argv[2] : NEW_NIL();
+           : argc == 3                       ? argv[2]
+                                             : NEW_NIL();
+}
+
+Value pi_mapItems(VM *vm, int argc, Value *argv)
+{
+    if (argc != 1 || !IS_MAP(argv[0]))
+        vm_error(vm, "[items] expects a map.");
+
+    int base = vm->sp;
+    Value result = NEW_OBJ(add_obj(vm, new_list(list_create(sizeof(Value)))));
+    _col_root(vm, result);
+
+    HT_Iterator it = _ht_iterator(AS_MAP(argv[0])->table);
+    while (_ht_next(&it))
+    {
+        List *pair = list_create(sizeof(Value));
+        Value key = NEW_OBJ(add_obj(vm, new_pistring(strdup(it.key))));
+        _col_root(vm, key);
+        Value value = *(Value *)it.value;
+        _list_add(pair, &key);
+        _list_add(pair, &value);
+
+        Value item = NEW_OBJ(add_obj(vm, new_tuple(pair)));
+        _list_add(AS_CLIST(result), &item);
+        AS_LIST(result)->is_numeric = FALSE;
+        vm->stack[--vm->sp] = NEW_NIL();
+    }
+
+    while (vm->sp > base)
+        vm->stack[--vm->sp] = NEW_NIL();
+    return result;
 }
 
 Value cl_unshift(VM *vm, int argc, Value *argv)

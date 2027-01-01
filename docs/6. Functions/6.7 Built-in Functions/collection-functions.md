@@ -50,11 +50,12 @@ println(count(letters, "a"))    // 2
 
 ## Sorting
 
-`sort(iterable)` returns a new list in ascending order. The input is not
-modified. Elements must be all numbers or all strings; empty iterables are
-also accepted. Iterators are consumed as their values are collected.
-For numeric inputs, infinities follow their usual order and `NAN` values are
-placed after all other numbers.
+`sort(iterable, key=nil, reverse=false)` returns a new, stable sorted list.
+Maps yield their keys. The optional key function receives
+one element and is called once per element; `reverse=true` sorts in descending
+order. Numbers, strings, and comparable lists and tuples can be sorted.
+Iterator inputs are consumed. Numeric `NAN` values sort after other numbers
+in ascending order.
 
 ```swift
 let values = [3, 1, 2]
@@ -80,8 +81,7 @@ The wrapper comparator receives two items and returns a negative number when
 the first belongs before the second, zero when they compare equal, and a
 positive number when it belongs after. Omitting it uses the native ascending
 order. The wrapper's `sorted` returns a new wrapper; its `sort` returns the
-original wrapper for chaining. The comparator is supported by the wrapper,
-not by native `sort` or `col.sort`.
+original wrapper for chaining. The wrapper comparator takes two arguments. The global `sort` instead accepts a one-argument key function.
 
 ## Combining and Repeating
 
